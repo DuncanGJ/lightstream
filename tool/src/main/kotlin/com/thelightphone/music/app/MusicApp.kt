@@ -1,11 +1,5 @@
 package com.thelightphone.music.app
 
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
 import com.thelightphone.music.art.AlbumArt
 import com.thelightphone.music.art.AndroidArtCodec
 import com.thelightphone.music.cache.CacheDatabase
@@ -30,7 +24,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -79,7 +72,7 @@ object MusicApp : AppControl {
     private lateinit var metadataDb: MetadataDatabase
     private lateinit var cacheDir: File
     private lateinit var artDir: File
-    private lateinit var dataStore: DataStore<Preferences>
+    private lateinit var settings: SettingsStore
 
     /** The SDK audio factory, captured from the first screen — detached playback outlives it. */
     private lateinit var audio: LightAudio
@@ -88,7 +81,7 @@ object MusicApp : AppControl {
     override val session: StateFlow<Session?> = _session
 
     /** How long the queued indicator (＋ → dot) shows; Settings-tunable for on-device dialing. */
-    private val _queuedFlashMs = MutableStateFlow(MusicSettings.DEFAULT_QUEUED_FLASH_MS)
+    private val _queuedFlashMs = MutableStateFlow(SettingsStore.DEFAULT_QUEUED_FLASH_MS)
     val queuedFlashMs: StateFlow<Long> = _queuedFlashMs
 
     /** Dev/debug tunables, applied live via suppliers — changing one never rebuilds the Player. */
@@ -104,11 +97,11 @@ object MusicApp : AppControl {
         metadataDb = context.buildDatabase(MetadataDatabase::class.java, "metadata.db")
         cacheDir = File(context.filesDir, "trackcache")
         artDir = File(context.filesDir, "coverart")
-        dataStore = context.dataStore
+        settings = DataStoreSettings(context.dataStore)
         appScope.launch {
-            _queuedFlashMs.value = MusicSettings.loadQueuedFlashMs(dataStore)
-            _tunables.value = MusicSettings.loadTunables(dataStore)
-            MusicSettings.load(dataStore)?.let { configure(it) }
+            _queuedFlashMs.value = settings.loadQueuedFlashMs()
+            _tunables.value = settings.loadTunables()
+            settings.loadCredentials()?.let { configure(it) }
         }
     }
 
@@ -135,18 +128,18 @@ object MusicApp : AppControl {
         checkNotNull(_session.value) { "No session: this screen must only be reachable from a configured Home" }
 
     override suspend fun setCredentials(creds: SubsonicCredentials): String? {
-        MusicSettings.save(dataStore, creds)
+        settings.saveCredentials(creds)
         val session = configure(creds)
         return session.subsonic.pingError()
     }
 
     override suspend fun setQueuedFlashMs(ms: Long) {
-        MusicSettings.saveQueuedFlashMs(dataStore, ms)
+        settings.saveQueuedFlashMs(ms)
         _queuedFlashMs.value = ms
     }
 
     override suspend fun setTunables(tunables: Tunables) {
-        MusicSettings.saveTunables(dataStore, tunables)
+        settings.saveTunables(tunables)
         _tunables.value = tunables
     }
 
@@ -180,73 +173,5 @@ object MusicApp : AppControl {
         _session.value = session
         warmArtWith(session)
         return session
-    }
-}
-
-/**
- * Dev/debug tunables surfaced in Settings. Defaults live with the modules that consume them
- * ([TrackCache], [Player], [SubsonicClient]) — this class only mirrors them, so they can't drift.
- */
-data class Tunables(
-    val cacheBudgetMb: Int = (TrackCache.DEFAULT_BUDGET_BYTES / (1024L * 1024L)).toInt(),
-    val prefetchDepth: Int = Player.DEFAULT_PREFETCH_DEPTH,
-    val streamBitrateKbps: Int = SubsonicClient.STREAM_BITRATE_KBPS,
-)
-
-/** Server credentials + tunables persisted in the tool's shared Preferences DataStore. */
-object MusicSettings {
-    const val DEFAULT_QUEUED_FLASH_MS = 800L
-
-    private val BASE_URL = stringPreferencesKey("subsonic_base_url")
-    private val USERNAME = stringPreferencesKey("subsonic_username")
-    private val PASSWORD = stringPreferencesKey("subsonic_password")
-    private val QUEUED_FLASH_MS = longPreferencesKey("queued_flash_ms")
-    private val CACHE_BUDGET_MB = intPreferencesKey("cache_budget_mb")
-    private val PREFETCH_DEPTH = intPreferencesKey("prefetch_depth")
-    private val STREAM_BITRATE_KBPS = intPreferencesKey("stream_bitrate_kbps")
-
-    suspend fun loadTunables(dataStore: DataStore<Preferences>): Tunables {
-        val prefs = dataStore.data.first()
-        val defaults = Tunables()
-        return Tunables(
-            cacheBudgetMb = prefs[CACHE_BUDGET_MB] ?: defaults.cacheBudgetMb,
-            prefetchDepth = prefs[PREFETCH_DEPTH] ?: defaults.prefetchDepth,
-            streamBitrateKbps = prefs[STREAM_BITRATE_KBPS] ?: defaults.streamBitrateKbps,
-        )
-    }
-
-    suspend fun saveTunables(dataStore: DataStore<Preferences>, tunables: Tunables) {
-        dataStore.edit {
-            it[CACHE_BUDGET_MB] = tunables.cacheBudgetMb
-            it[PREFETCH_DEPTH] = tunables.prefetchDepth
-            it[STREAM_BITRATE_KBPS] = tunables.streamBitrateKbps
-        }
-    }
-
-    suspend fun loadQueuedFlashMs(dataStore: DataStore<Preferences>): Long =
-        dataStore.data.first()[QUEUED_FLASH_MS] ?: DEFAULT_QUEUED_FLASH_MS
-
-    suspend fun saveQueuedFlashMs(dataStore: DataStore<Preferences>, ms: Long) {
-        dataStore.edit { it[QUEUED_FLASH_MS] = ms }
-    }
-
-    suspend fun load(dataStore: DataStore<Preferences>): SubsonicCredentials? {
-        val prefs = dataStore.data.first()
-        val url = prefs[BASE_URL]
-        val user = prefs[USERNAME]
-        val pass = prefs[PASSWORD]
-        return if (!url.isNullOrBlank() && !user.isNullOrBlank() && pass != null) {
-            SubsonicCredentials(url, user, pass)
-        } else {
-            null
-        }
-    }
-
-    suspend fun save(dataStore: DataStore<Preferences>, creds: SubsonicCredentials) {
-        dataStore.edit {
-            it[BASE_URL] = creds.baseUrl
-            it[USERNAME] = creds.username
-            it[PASSWORD] = creds.password
-        }
     }
 }
