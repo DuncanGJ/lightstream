@@ -2,15 +2,10 @@ package com.thelightphone.music.playback
 
 import com.thelightphone.music.cache.CacheDao
 import com.thelightphone.music.cache.CachedTrackEntity
+import com.thelightphone.music.cache.FakeTrackServer
 import com.thelightphone.music.cache.TrackCache
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.queue.ListSource
-import com.thelightphone.music.subsonic.SubsonicClient
-import com.thelightphone.music.subsonic.SubsonicCredentials
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -119,12 +114,10 @@ private class FakePlaybackController : PlaybackController {
 }
 
 private class Fixture(scope: CoroutineScope) {
-    val engine = MockEngine { respond("12345678", HttpStatusCode.OK) }
-    private val http = HttpClient(engine)
-    val subsonic = SubsonicClient(SubsonicCredentials("https://s.test", "u", "p"), http)
-    val cache = TrackCache(FakeCacheDao(), subsonic, createTempDirectory("player-test").toFile())
+    val server = FakeTrackServer()
+    val cache = TrackCache(FakeCacheDao(), server, createTempDirectory("player-test").toFile())
     val controller = FakePlaybackController()
-    val player = Player(cache, controller, scope, resolveRemote = { AudioSource.Remote(subsonic.streamUrl(it)) })
+    val player = Player(cache, controller, scope, resolveRemote = { AudioSource.Remote("https://s.test/stream?id=$it") })
 }
 
 /** The observable queue window, as ids — the queue page's exact view of the Player. */
@@ -291,7 +284,7 @@ class PlayerTest {
         awaitUntil("queued") { f.player.upcomingIds() == listOf("x") }
 
         assertTrue(f.controller.windows.isEmpty(), "nothing may start on its own")
-        assertTrue(f.engine.requestHistory.isEmpty(), "idle queueing must not prefetch or stream")
+        assertTrue(f.server.requested.isEmpty(), "idle queueing must not prefetch or stream")
         f.player.release()
     }
 
@@ -408,7 +401,7 @@ class PlayerTest {
 
         f.player.addToQueue(track("x")) // now up next — the prefetch window must include it
         awaitUntil("x prefetched") {
-            f.engine.requestHistory.any { it.url.parameters["id"] == "x" }
+            "x" in f.server.requested
         }
         f.player.release()
     }
