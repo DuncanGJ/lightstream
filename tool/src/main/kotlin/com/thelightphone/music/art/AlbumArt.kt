@@ -1,10 +1,5 @@
 package com.thelightphone.music.art
 
-import com.thelightphone.music.subsonic.SubsonicClient
-import io.ktor.client.HttpClient
-import io.ktor.client.call.body
-import io.ktor.client.request.get
-import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -17,6 +12,12 @@ interface ArtCodec {
     fun encodePng(image: Gray): ByteArray
 }
 
+/** Where [AlbumArt] gets covers from: the Subsonic API in production (ADR-0001). */
+fun interface CoverServer {
+    /** The encoded cover, server-resized to a [sizePx] square, or null if the server has none. */
+    suspend fun coverBytes(coverArtId: String, sizePx: Int): ByteArray?
+}
+
 /**
  * Album art for Now Playing (ADR-0005): one `getCoverArt` fetch per cover id, server-resized to
  * [ART_SIZE_PX], turned into the dithered iPod look once, and kept as a small PNG under [dir].
@@ -24,8 +25,7 @@ interface ArtCodec {
  * error, undecodable body) are simply "no art" and leave nothing on disk, so a later attempt retries.
  */
 class AlbumArt(
-    private val http: HttpClient,
-    private val subsonic: SubsonicClient,
+    private val server: CoverServer,
     private val dir: File,
     private val codec: ArtCodec,
 ) {
@@ -43,9 +43,8 @@ class AlbumArt(
     private suspend fun produce(coverArtId: String): ByteArray? {
         val file = File(dir, fileNameFor(coverArtId))
         if (file.exists()) return file.readBytes()
-        val response = http.get(subsonic.coverArtUrl(coverArtId, ART_SIZE_PX))
-        if (!response.status.isSuccess()) return null
-        val gray = codec.decode(response.body<ByteArray>()) ?: return null
+        val bytes = server.coverBytes(coverArtId, ART_SIZE_PX) ?: return null
+        val gray = codec.decode(bytes) ?: return null
         val png = codec.encodePng(dither(autocontrast(gray)))
         dir.mkdirs()
         val tmp = File(dir, file.name + ".tmp")
