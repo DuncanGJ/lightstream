@@ -116,7 +116,10 @@ object.
 
 ### Queue
 A **cursor over a [[Source]]** plus a small **Play-Next overlay**. Next-track drains the
-overlay first, then advances the Source cursor. The Queue is owned by the Tool (design-
+overlay first, then advances the Source cursor, then plays the Play-Next items that were queued
+before the Source was picked. Starting a new Source moves the overlay behind it: picking a song
+means "play this and the rest of it". The upcoming window follows that same order for every
+Source, including one whose size is not yet known. The Queue is owned by the Tool (design-
 independent, behind the playback seam), not by the server or by LightOS — and within the Tool
 it has **exactly one owner, the Player**: the UI never touches the Queue directly, it renders
 the Player's observable upcoming window and calls Player methods, which also re-aim the
@@ -137,7 +140,8 @@ is what **did** play; the [[Queue]] is what **will**.
 
 ### Play Next
 The single manual queue operation: insert one track into the [[Queue]] overlay to play
-immediately after the current track. After it plays, the [[Source]] resumes. (No separate
+immediately after the current track. After it plays, the [[Source]] resumes. A Play Next item
+still waiting when a new Source is picked plays after that Source ends. (No separate
 "add to end of queue".) With nothing playing, the track goes to the front of the queue and
 playback starts immediately.
 

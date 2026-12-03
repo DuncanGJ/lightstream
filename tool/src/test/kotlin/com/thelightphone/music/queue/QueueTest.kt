@@ -153,7 +153,7 @@ class QueueTest {
         queue.addPlayNext(track("x"))
         queue.start(albumB, 0)          // new context must not wipe the queue
 
-        assertEquals("x", queue.upcomingItems(5).first().track.id)
+        assertEquals(listOf("b2", "x"), queue.upcomingItems(5).map { it.track.id }, "kept, after the picked source")
     }
 
     @Test
@@ -285,5 +285,74 @@ class QueueTest {
             queue.playbackWindow(4).map { it.id },
             "the window must wrap, or detached playback would stop at the end of the source",
         )
+    }
+
+    @Test
+    fun `the playback window runs into an unknown-size paged source too`() = runBlocking {
+        val queue = Queue()
+        val songs = PagedSource("Songs", pageSize = 3) { offset, count ->
+            (0 until 7).map { track("s$it") }.drop(offset).take(count)
+        }
+        queue.start(songs, 1)
+
+        assertEquals(
+            listOf("s1", "s2", "s3", "s4"),
+            queue.playbackWindow(4).map { it.id },
+            "the library's size is unknown until its end; the window must still be filled",
+        )
+        assertEquals(listOf("s2", "s3", "s4"), queue.upcomingItems(3).map { it.track.id })
+    }
+
+    @Test
+    fun `starting a new source puts its remaining tracks before previously queued ones`() = runBlocking {
+        val queue = Queue()
+        queue.start(ListSource("A", listOf(track("a1"), track("a2"))), 0)
+        queue.addPlayNext(track("x"))
+        queue.addPlayNext(track("y"))
+
+        queue.start(ListSource("B", listOf(track("b1"), track("b2"), track("b3"))), 0)
+
+        assertEquals(
+            listOf("b2", "b3", "x", "y"),
+            queue.upcomingItems(10).map { it.track.id },
+            "picking a song means 'play this and the rest of it'; earlier Play Next items follow",
+        )
+        assertEquals("b2", queue.next()?.id)
+        assertEquals("b3", queue.next()?.id)
+        assertEquals("x", queue.next()?.id)
+        assertEquals("y", queue.next()?.id)
+        assertEquals(null, queue.next())
+    }
+
+    @Test
+    fun `play next after a new source still plays immediately after the current track`() = runBlocking {
+        val queue = Queue()
+        queue.start(ListSource("A", listOf(track("a1"), track("a2"))), 0)
+        queue.addPlayNext(track("x"))
+        queue.start(ListSource("B", listOf(track("b1"), track("b2"))), 0)
+
+        queue.addPlayNext(track("z")) // fresh Play Next: immediate, as always
+
+        assertEquals(listOf("z", "b2", "x"), queue.upcomingItems(10).map { it.track.id })
+    }
+
+    @Test
+    fun `queue edits and previous reach the items queued before the pick`() = runBlocking {
+        val queue = Queue()
+        queue.start(ListSource("A", listOf(track("a1"))), 0)
+        listOf("x", "y", "z").forEach { queue.addPlayNext(track(it)) }
+        queue.start(ListSource("B", listOf(track("b1"), track("b2"))), 0)
+        // view: b2, x, y, z
+
+        queue.moveUpcoming(1, 0) // out of the deferred items: no-op
+        queue.removeUpcoming(2) // y
+        queue.promoteToNext(2) // z
+        assertEquals(listOf("z", "b2", "x"), queue.upcomingItems(10).map { it.track.id })
+
+        queue.next()
+        queue.next()
+        assertEquals("x", queue.next()?.id)
+        assertEquals("b2", queue.previous()?.id)
+        assertEquals(listOf("x"), queue.upcomingItems(10).map { it.track.id }, "previous puts x back")
     }
 }
