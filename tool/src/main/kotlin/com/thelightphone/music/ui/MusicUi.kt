@@ -199,13 +199,13 @@ fun SimpleLightScreen<*>.TextEntryField(
         label = label,
         value = display,
         placeholder = placeholder,
-        onClick = { editText(label, value, onResult) },
+        onClick = { openTextEntry(label, value, onResult) },
         modifier = modifier,
     )
 }
 
 /** Open the keyboard editor from any affordance (e.g. the top-bar filter icon). Same invariant as [TextEntryField]. */
-fun SimpleLightScreen<*>.editText(title: String, initial: String, onResult: (String) -> Unit) {
+fun SimpleLightScreen<*>.openTextEntry(title: String, initial: String, onResult: (String) -> Unit) {
     navigateTo(
         screenFactory = { TextEntryScreen(it, title, initial) },
         resultCallback = onResult,

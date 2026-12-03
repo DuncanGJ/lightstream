@@ -105,7 +105,7 @@ class ArtistsScreen(sealedActivity: SealedLightActivity) :
         MusicScaffold(
             title = if (filter.isBlank()) "Artists" else "Artists · $filter",
             onBack = { goBack() },
-            onSearch = { editText("Filter Artists", filter) { viewModel.setFilter(it) } },
+            onSearch = { openTextEntry("Filter Artists", filter) { viewModel.setFilter(it) } },
             onOpenNowPlaying = { navigateTo({ NowPlayingScreen(it) }) },
         ) {
             if (!loaded) {
@@ -169,7 +169,7 @@ class AlbumListScreen(
         MusicScaffold(
             title = title,
             onBack = { goBack() },
-            onSearch = { editText("Filter Albums", filter) { viewModel.setFilter(it) } },
+            onSearch = { openTextEntry("Filter Albums", filter) { viewModel.setFilter(it) } },
             onOpenNowPlaying = { navigateTo({ NowPlayingScreen(it) }) },
         ) {
             LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
