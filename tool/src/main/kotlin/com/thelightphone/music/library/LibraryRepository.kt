@@ -9,7 +9,6 @@ import com.thelightphone.music.model.SearchResults
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.queue.PagedSource
 import com.thelightphone.music.queue.Source
-import com.thelightphone.music.subsonic.SubsonicClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -19,9 +18,21 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
+/** What the [LibraryRepository] asks of the music server: the Subsonic API in production (ADR-0001). */
+interface LibraryServer {
+    suspend fun getArtists(): List<Artist>
+    suspend fun getAlbums(size: Int, offset: Int): List<Album>
+    suspend fun getArtistAlbums(artistId: String): List<Album>
+    suspend fun getAlbumTracks(albumId: String): List<Track>
+    suspend fun getPlaylists(): List<Playlist>
+    suspend fun getPlaylistTracks(playlistId: String): List<Track>
+    suspend fun search(query: String): SearchResults
+    suspend fun getSongs(offset: Int, count: Int): List<Track>
+}
+
 /**
  * The one seam for library data — every screen reads the library through here, never through
- * [SubsonicClient] directly, so "is this cached / does it work offline?" is answered in one place:
+ * [LibraryServer] directly, so "is this cached / does it work offline?" is answered in one place:
  *
  * - The browse flows ([artists], [albums], …) are stale-while-revalidate: they emit the last
  *   persisted copy immediately (if any), then fetch fresh, persist, and emit again — unless
@@ -33,7 +44,7 @@ import kotlinx.serialization.json.Json
  *   library. Offline it returns null and the UI says so.
  */
 class LibraryRepository(
-    private val subsonic: SubsonicClient,
+    private val subsonic: LibraryServer,
     private val dao: MetadataDao,
     private val now: () -> Long = { System.currentTimeMillis() },
     private val albumPageSize: Int = ALBUM_PAGE_SIZE,

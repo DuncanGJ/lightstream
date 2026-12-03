@@ -31,9 +31,10 @@ class ListSource(
 
 /**
  * The playback queue (CONTEXT.md, ADR-0002): a cursor over a [Source] plus a Play-Next overlay.
- * [next] drains the overlay first, then advances the Source cursor, honouring [repeat] (read live
- * from the supplier — [Player] owns the mode, the queue never stores its own copy). Owned by the
- * tool, behind the playback seam. Not thread-safe: [Player] confines every call to its scope.
+ * [next] drains the overlay first, then advances the Source cursor, then drains the Play-Next
+ * items that were queued before the Source was picked, honouring [repeat] (read live from the
+ * supplier — [Player] owns the mode, the queue never stores its own copy). Owned by the tool,
+ * behind the playback seam. Not thread-safe: [Player] confines every call to its scope.
  */
 class Queue(
     private val repeat: () -> RepeatMode = { RepeatMode.OFF },
@@ -43,17 +44,22 @@ class Queue(
     private var cursor: Int = 0
     private val playNext = ArrayDeque<Track>()
 
+    /** Play-Next items from before the last [start]: they play after the Source runs out. */
+    private val deferred = ArrayDeque<Track>()
+
+    /** Which segment a track was taken from; [previous] puts it back there. */
+    private enum class Origin { SOURCE, OVERLAY, DEFERRED }
+
     /** A snapshot of what was playing: restoring one restores the full queue context. */
     private data class HistoryEntry(
         val track: Track,
         val source: Source,
         val cursor: Int,
-        val fromOverlay: Boolean,
+        val origin: Origin,
     )
     private val history = ArrayDeque<HistoryEntry>()
 
-    /** Whether the current track was drained from the Play-Next overlay (vs the Source cursor). */
-    private var currentFromOverlay = false
+    private var currentOrigin = Origin.SOURCE
 
     /** Track ids removed from the upcoming view; the cursor scans past them when advancing. */
     private val skippedIds = mutableSetOf<String>()
@@ -63,14 +69,17 @@ class Queue(
 
     /**
      * Begin playing [source] at [index], setting the item there as current. Hand-queued Play-Next
-     * items survive the context switch — songs only leave the queue via [removeUpcoming].
+     * items survive the context switch, but now follow the rest of [source]: picking a song means
+     * "play this and the rest of it". Songs only leave the queue via [removeUpcoming].
      */
     suspend fun start(source: Source, index: Int) {
         _current.value?.let { pushHistory(it) }
         this.source = source
         this.cursor = index.coerceAtLeast(0)
         skippedIds.clear()
-        currentFromOverlay = false
+        deferred.addAll(playNext)
+        playNext.clear()
+        currentOrigin = Origin.SOURCE
         _current.value = source.get(cursor)
     }
 
@@ -82,71 +91,79 @@ class Queue(
     /** Natural end: the current track finished — move it to History and clear now-playing. */
     fun finish() {
         _current.value?.let { pushHistory(it) }
-        currentFromOverlay = false
+        currentOrigin = Origin.SOURCE
         _current.value = null
     }
 
     /**
-     * Advance to the next track — overlay first, then the Source cursor. Null at the end.
+     * Advance to the next track — overlay first, then the Source cursor, then the deferred
+     * Play-Next items, then the Repeat ALL wrap. Null at the end.
      * Repeat ONE only bites on natural completion: a [userSkip] must always advance, or the
      * next button would trap the listener on the repeating track.
      */
     suspend fun next(userSkip: Boolean = false): Track? {
         if (!userSkip && repeat() == RepeatMode.ONE && _current.value != null) return _current.value
-        if (playNext.isNotEmpty()) {
-            _current.value?.let { pushHistory(it) }
-            _current.value = playNext.removeFirst()
-            currentFromOverlay = true
-            return _current.value
-        }
-        val resolved = resolveNextIndex(source.size) ?: return null
+        if (playNext.isNotEmpty()) return advanceTo(playNext.removeFirst(), Origin.OVERLAY)
+        val forward = nextSourceIndex(from = cursor + 1)
+        if (forward != null) return advanceToSource(forward)
+        if (deferred.isNotEmpty()) return advanceTo(deferred.removeFirst(), Origin.DEFERRED)
+        if (repeat() != RepeatMode.ALL) return null
+        val wrapped = nextSourceIndex(from = 0) ?: return null
+        return advanceToSource(wrapped)
+    }
+
+    private fun advanceTo(track: Track, origin: Origin): Track {
         _current.value?.let { pushHistory(it) }
-        cursor = resolved
-        currentFromOverlay = false
+        currentOrigin = origin
+        _current.value = track
+        return track
+    }
+
+    private suspend fun advanceToSource(index: Int): Track? {
+        _current.value?.let { pushHistory(it) }
+        cursor = index
+        currentOrigin = Origin.SOURCE
         _current.value = source.get(cursor)
         return _current.value
     }
 
     /**
-     * Next playable Source index: forward scan past skipped tracks, wrapping once on Repeat ALL.
-     * With an unknown size (paged source), probes get() until it returns null (the end).
+     * First playable Source index at or after [from], scanning past skipped tracks. With an
+     * unknown size (paged source), probes get() until it returns null (the end).
      */
-    private suspend fun resolveNextIndex(size: Int?): Int? {
-        var i = cursor + 1
-        while (size == null || i < size) {
-            val t = source.get(i) ?: break
+    private suspend fun nextSourceIndex(from: Int): Int? {
+        var i = from
+        while (true) {
+            val size = source.size // may become known while probing
+            if (size != null && i >= size) return null
+            val t = source.get(i) ?: return null
             if (t.id !in skippedIds) return i
             i++
         }
-        if (repeat() != RepeatMode.ALL) return null
-        val bound = source.size ?: return 0 // may have become known while probing
-        var j = 0
-        while (j < bound) {
-            val t = source.get(j) ?: return null
-            if (t.id !in skippedIds) return j
-            j++
-        }
-        return null
     }
 
     /**
      * Step back to the last *actually played* track (History), restoring its full queue context —
      * source and cursor — so next() resumes from there. A track we skipped INTO from the Play-Next
-     * overlay is reinstated at the front of up-next: songs only leave the queue via
+     * overlay (or the deferred items) is reinstated at the front of its segment: songs only leave the queue via
      * [removeUpcoming], never by navigation. With no history, stays on current.
      */
     suspend fun previous(): Track? {
         val entry = history.removeLastOrNull() ?: return _current.value
-        if (currentFromOverlay) _current.value?.let { playNext.addFirst(it) }
+        when (currentOrigin) {
+            Origin.OVERLAY -> _current.value?.let { playNext.addFirst(it) }
+            Origin.DEFERRED -> _current.value?.let { deferred.addFirst(it) }
+            Origin.SOURCE -> Unit
+        }
         source = entry.source
         cursor = entry.cursor
-        currentFromOverlay = entry.fromOverlay
+        currentOrigin = entry.origin
         _current.value = entry.track
         return entry.track
     }
 
     private fun pushHistory(track: Track) {
-        history.addLast(HistoryEntry(track, source, cursor, currentFromOverlay))
+        history.addLast(HistoryEntry(track, source, cursor, currentOrigin))
         while (history.size > MAX_HISTORY) history.removeFirst()
     }
 
@@ -154,19 +171,22 @@ class Queue(
         const val MAX_HISTORY = 100
     }
 
-    /** One visible upcoming item; [fromOverlay] marks Play-Next items vs Source-derived ones. */
+    /** One visible upcoming item; [fromOverlay] marks Play-Next items (fresh or deferred) vs Source-derived ones. */
     data class UpcomingItem(val track: Track, val fromOverlay: Boolean)
 
-    /** The next [n] upcoming items (overlay, then Source) — what the queue page displays. */
+    /**
+     * The next [n] upcoming items in play order (overlay, rest of the Source, deferred) — what
+     * the queue page displays. An unknown-size Source is probed only as far as [n] needs.
+     */
     suspend fun upcomingItems(n: Int): List<UpcomingItem> {
         val out = ArrayList<UpcomingItem>(n)
         playNext.take(n).forEach { out.add(UpcomingItem(it, fromOverlay = true)) }
-        var i = cursor + 1
-        val size = source.size
-        while (out.size < n && size != null && i < size) {
-            source.get(i)?.let { if (it.id !in skippedIds) out.add(UpcomingItem(it, fromOverlay = false)) }
-            i++
+        var i = cursor
+        while (out.size < n) {
+            i = nextSourceIndex(from = i + 1) ?: break
+            source.get(i)?.let { out.add(UpcomingItem(it, fromOverlay = false)) }
         }
+        deferred.take(n - out.size).forEach { out.add(UpcomingItem(it, fromOverlay = true)) }
         return out
     }
 
@@ -205,37 +225,58 @@ class Queue(
         return lap
     }
 
+    /** Where an index of the [upcomingItems] view lands. */
+    private sealed interface Slot {
+        data class Overlay(val index: Int) : Slot
+        data class InSource(val track: Track) : Slot
+        data class Deferred(val index: Int) : Slot
+    }
+
+    /** Resolve a view [index]. Walks the Source no further than [index] needs. */
+    private suspend fun slotAt(index: Int): Slot? {
+        if (index < 0) return null
+        if (index < playNext.size) return Slot.Overlay(index)
+        var remaining = index - playNext.size
+        var i = cursor
+        while (true) {
+            i = nextSourceIndex(from = i + 1) ?: break
+            if (remaining == 0) return source.get(i)?.let { Slot.InSource(it) }
+            remaining--
+        }
+        return if (remaining < deferred.size) Slot.Deferred(remaining) else null
+    }
+
     /** Remove the item at [index] of the [upcomingItems] view. Source items go to the skip-set. */
     suspend fun removeUpcoming(index: Int) {
-        if (index < 0) return
-        if (index < playNext.size) {
-            playNext.removeAt(index)
-            return
+        when (val slot = slotAt(index)) {
+            is Slot.Overlay -> playNext.removeAt(slot.index)
+            is Slot.InSource -> skippedIds.add(slot.track.id)
+            is Slot.Deferred -> deferred.removeAt(slot.index)
+            null -> Unit
         }
-        sourceItemAt(index - playNext.size)?.let { skippedIds.add(it.id) }
     }
 
     /** Pull the item at [index] of the [upcomingItems] view to the FRONT of the Play-Next overlay. */
     suspend fun promoteToNext(index: Int) {
-        if (index < 0) return
-        if (index < playNext.size) {
-            val t = playNext.removeAt(index)
-            playNext.addFirst(t)
-            return
+        val track = when (val slot = slotAt(index)) {
+            is Slot.Overlay -> playNext.removeAt(slot.index)
+            is Slot.InSource -> slot.track.also { skippedIds.add(it.id) } // won't replay at its source position
+            is Slot.Deferred -> deferred.removeAt(slot.index)
+            null -> return
         }
-        sourceItemAt(index - playNext.size)?.let {
-            skippedIds.add(it.id) // won't replay at its source position
-            playNext.addFirst(it)
-        }
+        playNext.addFirst(track)
     }
 
     /**
      * Move the item at [from] in the [upcomingItems] view to position [to] (insert semantics).
      * The touched prefix is materialized into the explicit overlay first — after that the visible
-     * queue IS a real list, while everything past it stays lazy.
+     * queue IS a real list, while everything past it stays lazy. A move into or out of the
+     * deferred items does nothing: it would have to materialize the whole Source.
      */
     suspend fun moveUpcoming(from: Int, to: Int) {
         if (from == to || from < 0 || to < 0) return
+        val last = slotAt(maxOf(from, to))
+        if (last == null || last is Slot.Deferred) return
         materializeUpcoming(maxOf(from, to) + 1)
         if (from >= playNext.size || to >= playNext.size) return
         val moved = playNext.removeAt(from)
@@ -245,25 +286,9 @@ class Queue(
     /** Pull view items into the overlay (in order, skip-setting their Source copies) until it holds [count]. */
     private suspend fun materializeUpcoming(count: Int) {
         while (playNext.size < count) {
-            val head = sourceItemAt(0) ?: return
+            val head = (slotAt(playNext.size) as? Slot.InSource)?.track ?: return
             skippedIds.add(head.id)
             playNext.addLast(head)
         }
-    }
-
-    /** The [n]-th not-yet-skipped Source track after the cursor (the source part of the view). */
-    private suspend fun sourceItemAt(n: Int): Track? {
-        var remaining = n
-        var i = cursor + 1
-        val size = source.size
-        while (size != null && i < size) {
-            val t = source.get(i) ?: return null
-            if (t.id !in skippedIds) {
-                if (remaining == 0) return t
-                remaining--
-            }
-            i++
-        }
-        return null
     }
 }

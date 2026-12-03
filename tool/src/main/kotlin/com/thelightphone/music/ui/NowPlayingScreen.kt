@@ -77,8 +77,11 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
             }
             val stopped = playback.status == PlaybackStatus.STOPPED
 
+            // This column must be height-BOUNDED (weight in the scaffold's column) for the art's own
+            // weight to mean "what is left": unbounded, the art took its full 2× and pushed the
+            // Repeat/Stop row below this column off the screen (0.3.2 regression).
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The art takes whatever height is left after everything below it is laid out, so

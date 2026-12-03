@@ -1,13 +1,18 @@
 package com.thelightphone.music.subsonic
 
+import com.thelightphone.music.art.CoverServer
+import com.thelightphone.music.cache.TrackServer
+import com.thelightphone.music.library.LibraryServer
 import com.thelightphone.music.model.Album
 import com.thelightphone.music.model.Artist
 import com.thelightphone.music.model.Playlist
 import com.thelightphone.music.model.SearchResults
 import com.thelightphone.music.model.Track
 import io.ktor.client.HttpClient
+import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -33,7 +38,7 @@ class SubsonicClient(
     private val http: HttpClient,
     private val clientName: String = "lightlms",
     private val bitrateKbps: () -> Int = { STREAM_BITRATE_KBPS }, // supplier: Settings-tunable live
-) {
+) : LibraryServer, TrackServer, CoverServer {
     private val json = Json { ignoreUnknownKeys = true }
 
     // A scheme-less base URL makes Ktor treat it as a *path* on its default host — literally
@@ -53,42 +58,33 @@ class SubsonicClient(
         e.message?.take(200) ?: "connection failed"
     }
 
-    suspend fun getArtists(): List<Artist> =
+    override suspend fun getArtists(): List<Artist> =
         request("getArtists").artists?.index.orEmpty()
             .flatMap { it.artist }
             .map { Artist(it.id, it.name, it.albumCount) }
 
-    suspend fun getArtistAlbums(artistId: String): List<Album> =
+    override suspend fun getArtistAlbums(artistId: String): List<Album> =
         request("getArtist", mapOf("id" to artistId)).artist?.album.orEmpty()
             .map { it.toAlbum() }
 
-    suspend fun getAlbumTracks(albumId: String): List<Track> =
+    override suspend fun getAlbumTracks(albumId: String): List<Track> =
         request("getAlbum", mapOf("id" to albumId)).album?.song.orEmpty()
             .map { it.toTrack() }
 
-    suspend fun getAlbums(
-        type: String = "alphabeticalByName",
-        size: Int = 100,
-        offset: Int = 0,
-    ): List<Album> =
+    override suspend fun getAlbums(size: Int, offset: Int): List<Album> =
         request(
             "getAlbumList2",
-            mapOf("type" to type, "size" to size.toString(), "offset" to offset.toString()),
+            mapOf("type" to "alphabeticalByName", "size" to size.toString(), "offset" to offset.toString()),
         ).albumList2.album.map { it.toAlbum() }
 
-    suspend fun search(
-        query: String,
-        artistCount: Int = 20,
-        albumCount: Int = 20,
-        songCount: Int = 40,
-    ): SearchResults {
+    override suspend fun search(query: String): SearchResults {
         val r = request(
             "search3",
             mapOf(
                 "query" to query,
-                "artistCount" to artistCount.toString(),
-                "albumCount" to albumCount.toString(),
-                "songCount" to songCount.toString(),
+                "artistCount" to "20",
+                "albumCount" to "20",
+                "songCount" to "40",
             ),
         ).searchResult3
         return SearchResults(
@@ -98,15 +94,15 @@ class SubsonicClient(
         )
     }
 
-    suspend fun getPlaylists(): List<Playlist> =
+    override suspend fun getPlaylists(): List<Playlist> =
         request("getPlaylists").playlists.playlist.map { Playlist(it.id, it.name, it.songCount) }
 
-    suspend fun getPlaylistTracks(playlistId: String): List<Track> =
+    override suspend fun getPlaylistTracks(playlistId: String): List<Track> =
         request("getPlaylist", mapOf("id" to playlistId)).playlist?.entry.orEmpty()
             .map { it.toTrack() }
 
     /** One page of the whole song library (search3 with an empty query — Navidrome returns all). */
-    suspend fun getSongs(offset: Int, count: Int): List<Track> =
+    override suspend fun getSongs(offset: Int, count: Int): List<Track> =
         request(
             "search3",
             mapOf(
@@ -131,6 +127,13 @@ class SubsonicClient(
     /** The album cover, server-resized to a [sizePx] square, with the same self-authenticating query. */
     fun coverArtUrl(coverArtId: String, sizePx: Int): String =
         buildUrl("getCoverArt", mapOf("id" to coverArtId, "size" to sizePx.toString()))
+
+    override suspend fun trackBytes(trackId: String): ByteArray = http.get(streamUrl(trackId)).body()
+
+    override suspend fun coverBytes(coverArtId: String, sizePx: Int): ByteArray? {
+        val response = http.get(coverArtUrl(coverArtId, sizePx))
+        return if (response.status.isSuccess()) response.body<ByteArray>() else null
+    }
 
     // --- internals ---------------------------------------------------------
 

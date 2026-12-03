@@ -48,7 +48,7 @@ class TextEntryViewModel : LightViewModel<String>()
  * Uses [rememberKeyboardOptions] so the keyboard is wired to LightOS. Returns the entered text via
  * goBack; goBack(null) cancels (no result delivered). Because the caller's composition is disposed
  * while this is on screen, callers must hold the received value in a ViewModel, not `remember` —
- * use [TextEntryField]/[editText], which own that round-trip.
+ * use [TextEntryField]/[openTextEntry], which own that round-trip.
  *
  * Deliberately a [LightScreen] (ViewModelStoreOwner), NOT a SimpleLightScreen: the embedded LP3
  * keyboard creates its own ViewModel keyed by editor title. On a SimpleLightScreen that VM lands in

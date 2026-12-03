@@ -122,7 +122,7 @@ private class Fixture(scope: CoroutineScope) {
     val engine = MockEngine { respond("12345678", HttpStatusCode.OK) }
     private val http = HttpClient(engine)
     val subsonic = SubsonicClient(SubsonicCredentials("https://s.test", "u", "p"), http)
-    val cache = TrackCache(FakeCacheDao(), http, subsonic, createTempDirectory("player-test").toFile())
+    val cache = TrackCache(FakeCacheDao(), subsonic, createTempDirectory("player-test").toFile())
     val controller = FakePlaybackController()
     val player = Player(cache, controller, scope, resolveRemote = { AudioSource.Remote(subsonic.streamUrl(it)) })
 }
