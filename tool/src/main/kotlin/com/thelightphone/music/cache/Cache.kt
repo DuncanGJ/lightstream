@@ -9,6 +9,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import com.thelightphone.music.model.Track
+import com.thelightphone.music.playback.RollingCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -77,13 +78,13 @@ class TrackCache(
     private val dir: File,
     private val budgetBytes: () -> Long = { DEFAULT_BUDGET_BYTES }, // supplier: Settings-tunable live
     private val now: () -> Long = { System.currentTimeMillis() }, // injectable for deterministic LRU tests
-) {
+) : RollingCache {
     init {
         dir.mkdirs()
     }
 
     /** Absolute path of the cached file for [trackId], or null if not cached (self-heals stale rows). */
-    suspend fun localPath(trackId: String): String? = withContext(Dispatchers.IO) {
+    override suspend fun localPath(trackId: String): String? = withContext(Dispatchers.IO) {
         val entry = dao.get(trackId) ?: return@withContext null
         val file = File(entry.path)
         if (file.exists()) {
@@ -95,12 +96,12 @@ class TrackCache(
     }
 
     /** Mark [trackId] as most-recently-used (drives LRU eviction). */
-    suspend fun touch(trackId: String) = withContext(Dispatchers.IO) {
+    override suspend fun touch(trackId: String) = withContext(Dispatchers.IO) {
         dao.touch(trackId, now())
     }
 
     /** Download any of [tracks] not already cached, one at a time; stops early if cancelled. */
-    suspend fun prefetch(tracks: List<Track>) = withContext(Dispatchers.IO) {
+    override suspend fun prefetch(tracks: List<Track>) = withContext(Dispatchers.IO) {
         for (track in tracks) {
             if (!isActive) break
             if (dao.get(track.id) != null) continue
