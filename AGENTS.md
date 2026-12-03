@@ -4,11 +4,9 @@
 
 ### Issue tracker
 
-Issues and PRDs are local markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-The five canonical roles use their default strings (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded as a `Status:` line in each issue file. See `docs/agents/triage-labels.md`.
+Tasks are tracked with Backlog.md (the `backlog` CLI) in `backlog/`. Run
+`backlog instructions overview` before creating or changing a task. Label every task `feature`,
+`bug` or `maintenance`. The older issue files under `.scratch/` are an archive; tasks link to them.
 
 ### Domain docs
 
