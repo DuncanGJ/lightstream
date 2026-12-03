@@ -9,10 +9,6 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import com.thelightphone.music.model.Track
-import com.thelightphone.music.subsonic.SubsonicClient
-import io.ktor.client.HttpClient
-import io.ktor.client.call.body
-import io.ktor.client.request.get
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -63,6 +59,12 @@ abstract class CacheDatabase : RoomDatabase() {
     abstract fun cacheDao(): CacheDao
 }
 
+/** Where the [TrackCache] downloads from: the Subsonic API in production (ADR-0001). */
+fun interface TrackServer {
+    /** The whole transcoded audio of [trackId]. */
+    suspend fun trackBytes(trackId: String): ByteArray
+}
+
 /**
  * The rolling cache (CONTEXT.md): transcoded audio kept on disk under an LRU budget. Playback
  * resolves a track to a local file when cached; [prefetch] fills the upcoming queue window one
@@ -71,8 +73,7 @@ abstract class CacheDatabase : RoomDatabase() {
  */
 class TrackCache(
     private val dao: CacheDao,
-    private val http: HttpClient,
-    private val subsonic: SubsonicClient,
+    private val server: TrackServer,
     private val dir: File,
     private val budgetBytes: () -> Long = { DEFAULT_BUDGET_BYTES }, // supplier: Settings-tunable live
     private val now: () -> Long = { System.currentTimeMillis() }, // injectable for deterministic LRU tests
@@ -108,7 +109,7 @@ class TrackCache(
     }
 
     private suspend fun download(trackId: String) {
-        val bytes: ByteArray = http.get(subsonic.streamUrl(trackId)).body()
+        val bytes = server.trackBytes(trackId)
         val file = File(dir, "$trackId.mp3")
         file.writeBytes(bytes)
         dao.upsert(CachedTrackEntity(trackId, file.absolutePath, bytes.size.toLong(), now()))

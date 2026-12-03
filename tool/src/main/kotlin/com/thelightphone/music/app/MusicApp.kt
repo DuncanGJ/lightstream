@@ -164,7 +164,6 @@ object MusicApp : AppControl {
         )
         val cache = TrackCache(
             db.cacheDao(),
-            http,
             client,
             cacheDir,
             budgetBytes = { _tunables.value.cacheBudgetMb * 1024L * 1024L },
@@ -176,7 +175,7 @@ object MusicApp : AppControl {
             prefetchDepth = { _tunables.value.prefetchDepth },
             resolveRemote = { AudioSource.Remote(client.streamUrl(it)) },
         )
-        val art = AlbumArt(http, client, artDir, AndroidArtCodec)
+        val art = AlbumArt(client, artDir, AndroidArtCodec)
         val session = Session(client, LibraryRepository(client, metadataDb.metadataDao()), player, cache, art)
         _session.value = session
         warmArtWith(session)

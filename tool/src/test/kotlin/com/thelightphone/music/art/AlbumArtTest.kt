@@ -27,7 +27,7 @@ private class Fixture(status: HttpStatusCode = HttpStatusCode.OK, body: ByteArra
     private val http = HttpClient(engine)
     val subsonic = SubsonicClient(SubsonicCredentials("https://s.test", "u", "p"), http)
     val dir = createTempDirectory("art-test").toFile()
-    val art = AlbumArt(http, subsonic, dir, FakeCodec())
+    val art = AlbumArt(subsonic, dir, FakeCodec())
 }
 
 class AlbumArtTest {
