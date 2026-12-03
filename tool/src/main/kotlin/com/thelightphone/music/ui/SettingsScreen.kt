@@ -206,7 +206,7 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
     override val viewModelClass: Class<SettingsViewModel>
         get() = SettingsViewModel::class.java
 
-    override fun createViewModel() = SettingsViewModel(DataStoreSettings(lightContext.dataStore), MusicApp)
+    override fun createViewModel() = SettingsViewModel(DataStoreSettings(lightContext.dataStore), MusicApp.control)
 
     @Composable
     override fun Content() {
