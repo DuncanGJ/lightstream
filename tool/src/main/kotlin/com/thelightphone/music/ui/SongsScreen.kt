@@ -75,6 +75,8 @@ class SongsScreen(sealedActivity: SealedLightActivity) :
         MusicScaffold(
             title = "Songs",
             onBack = { goBack() },
+            // Songs is paged from the server, so it cannot filter in place like Artists and Albums.
+            onSearch = { navigateTo({ SearchScreen(it) }) },
             onOpenNowPlaying = { navigateTo({ NowPlayingScreen(it) }) },
         ) {
             if (tracks.isEmpty()) {
