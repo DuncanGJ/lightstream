@@ -11,3 +11,6 @@ capabilities = ["detached-audio"]
 # "com.lightos" = real LP3 hardware. For the LightOS emulator use "com.thelightphone.sdk.emulator"
 # and build with -DlightSdk.allowAltServerPackage=true (the plugin fails other values otherwise).
 serverPackage = "com.lightos"
+# Without this the system chooses, and the tool turns sideways with the phone. Its screens are
+# laid out for portrait only.
+orientation = "portrait"
