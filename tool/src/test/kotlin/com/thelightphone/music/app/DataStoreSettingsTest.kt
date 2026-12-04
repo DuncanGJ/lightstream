@@ -6,41 +6,41 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-class MusicSettingsTest {
+class DataStoreSettingsTest {
 
     @Test
     fun `saved credentials load back identically`() = runBlocking {
         val store = FakeDataStore()
         val creds = SubsonicCredentials("https://music.example.com", "alice", "sw0rdfish")
 
-        MusicSettings.save(store, creds)
+        DataStoreSettings(store).saveCredentials(creds)
 
-        assertEquals(creds, MusicSettings.load(store))
+        assertEquals(creds, DataStoreSettings(store).loadCredentials())
     }
 
     @Test
     fun `load returns null until credentials are complete`() = runBlocking {
-        assertNull(MusicSettings.load(FakeDataStore()), "no stored creds must mean not configured")
+        assertNull(DataStoreSettings(FakeDataStore()).loadCredentials(), "no stored creds must mean not configured")
     }
 
     @Test
     fun `tunables round-trip and default sensibly`() = runBlocking {
         val store = FakeDataStore()
 
-        assertEquals(Tunables(cacheBudgetMb = 500, prefetchDepth = 15, streamBitrateKbps = 256), MusicSettings.loadTunables(store))
+        assertEquals(Tunables(cacheBudgetMb = 500, prefetchDepth = 15, streamBitrateKbps = 256), DataStoreSettings(store).loadTunables())
 
         val custom = Tunables(cacheBudgetMb = 1000, prefetchDepth = 5, streamBitrateKbps = 128)
-        MusicSettings.saveTunables(store, custom)
-        assertEquals(custom, MusicSettings.loadTunables(store))
+        DataStoreSettings(store).saveTunables(custom)
+        assertEquals(custom, DataStoreSettings(store).loadTunables())
     }
 
     @Test
     fun `queued flash duration round-trips and defaults to 800ms`() = runBlocking {
         val store = FakeDataStore()
 
-        assertEquals(800L, MusicSettings.loadQueuedFlashMs(store))
+        assertEquals(800L, DataStoreSettings(store).loadQueuedFlashMs())
 
-        MusicSettings.saveQueuedFlashMs(store, 400L)
-        assertEquals(400L, MusicSettings.loadQueuedFlashMs(store))
+        DataStoreSettings(store).saveQueuedFlashMs(400L)
+        assertEquals(400L, DataStoreSettings(store).loadQueuedFlashMs())
     }
 }

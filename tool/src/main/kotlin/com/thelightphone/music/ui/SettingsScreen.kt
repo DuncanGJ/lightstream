@@ -1,115 +1,36 @@
 package com.thelightphone.music.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.viewModelScope
 import com.thelightphone.music.app.AppControl
 import com.thelightphone.music.app.MusicApp
-import com.thelightphone.music.app.MusicSettings
+import com.thelightphone.music.app.DataStoreSettings
+import com.thelightphone.music.app.SettingsStore
 import com.thelightphone.music.app.Tunables
 import com.thelightphone.music.cache.CacheUsage
 import com.thelightphone.music.subsonic.SubsonicCredentials
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
-import com.thelightphone.sdk.rememberKeyboardOptions
 import com.thelightphone.sdk.ui.LightText
-import com.thelightphone.sdk.ui.LightTextInputEditor
 import com.thelightphone.sdk.ui.LightTextVariant
-import com.thelightphone.sdk.ui.LightTheme
-import com.thelightphone.sdk.ui.LightThemeController
-import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.lightClickable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** Empty VM: exists so [TextEntryScreen] is a ViewModelStoreOwner (see class kdoc). */
-class TextEntryViewModel : LightViewModel<String>()
-
-/**
- * Full-screen LP3 keyboard editor — the canonical Light text-input pattern (see the ui-demo).
- * Uses [rememberKeyboardOptions] so the keyboard is wired to LightOS. Returns the entered text via
- * goBack; goBack(null) cancels (no result delivered). Because the caller's composition is disposed
- * while this is on screen, callers must hold the received value in a ViewModel, not `remember` —
- * use [TextEntryField]/[openTextEntry], which own that round-trip.
- *
- * Deliberately a [LightScreen] (ViewModelStoreOwner), NOT a SimpleLightScreen: the embedded LP3
- * keyboard creates its own ViewModel keyed by editor title. On a SimpleLightScreen that VM lands in
- * the Activity's store and outlives the editor, so every REOPEN of a same-titled editor gets a
- * keyboard bound to the previous session's dead TextFieldState — keystrokes go nowhere. Scoping the
- * store to this screen (cleared on goBack via LightScreen.destroy) gives a fresh keyboard VM per
- * session. (The SDK ui-demo editor has this same latent bug.)
- */
-class TextEntryScreen(
-    sealedActivity: SealedLightActivity,
-    private val title: String,
-    private val initial: String,
-) : LightScreen<String, TextEntryViewModel>(sealedActivity) {
-
-    override val viewModelClass: Class<TextEntryViewModel>
-        get() = TextEntryViewModel::class.java
-
-    override fun createViewModel() = TextEntryViewModel()
-
-    @Composable
-    override fun Content() {
-        val textState = rememberTextFieldState(initial)
-        val themeColors by LightThemeController.colors.collectAsState()
-        val keyboardOptionsFlow = rememberKeyboardOptions()
-        val clipboard = LocalClipboardManager.current
-        LightTheme(colors = themeColors) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(LightThemeTokens.colors.background),
-            ) {
-                // The LP3 keyboard has no paste key, so surface the device clipboard here.
-                // With emulator clipboard sharing on, this is the host (macOS) clipboard.
-                LightText(
-                    text = "PASTE",
-                    variant = LightTextVariant.Fine,
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .lightClickable {
-                            clipboard.getText()?.text?.let { pasted ->
-                                textState.edit { replace(0, length, pasted) }
-                            }
-                        }
-                        .padding(horizontal = 24.dp, vertical = 8.dp),
-                )
-                LightTextInputEditor(
-                    title = title,
-                    state = textState,
-                    keyboardOptionsFlow = keyboardOptionsFlow,
-                    singleLine = true,
-                    onSubmit = { result -> goBack(result.toString()) },
-                    onBack = { goBack(null) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
 class SettingsViewModel(
-    private val dataStore: DataStore<Preferences>,
+    private val settings: SettingsStore,
     private val app: AppControl,
 ) : LightViewModel<Unit>() {
     private val _url = MutableStateFlow("")
@@ -120,7 +41,7 @@ class SettingsViewModel(
     val pass: StateFlow<String> = _pass.asStateFlow()
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status.asStateFlow()
-    private val _flashMs = MutableStateFlow(MusicSettings.DEFAULT_QUEUED_FLASH_MS)
+    private val _flashMs = MutableStateFlow(SettingsStore.DEFAULT_QUEUED_FLASH_MS)
     val flashMs: StateFlow<Long> = _flashMs.asStateFlow()
 
     // --- dev/debug tunables ----------------------------------------------------
@@ -133,13 +54,13 @@ class SettingsViewModel(
 
     init {
         viewModelScope.launch {
-            MusicSettings.load(dataStore)?.let {
+            settings.loadCredentials()?.let {
                 _url.value = it.baseUrl
                 _user.value = it.username
                 _pass.value = it.password
             }
-            _flashMs.value = MusicSettings.loadQueuedFlashMs(dataStore)
-            _tunables.value = MusicSettings.loadTunables(dataStore)
+            _flashMs.value = settings.loadQueuedFlashMs()
+            _tunables.value = settings.loadTunables()
             _cacheUsage.value = app.session.value?.trackCache?.usage()
         }
     }
@@ -207,7 +128,7 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
     override val viewModelClass: Class<SettingsViewModel>
         get() = SettingsViewModel::class.java
 
-    override fun createViewModel() = SettingsViewModel(lightContext.dataStore, MusicApp)
+    override fun createViewModel() = SettingsViewModel(DataStoreSettings(lightContext.dataStore), MusicApp.control)
 
     @Composable
     override fun Content() {
@@ -244,6 +165,7 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
                     label = "Password",
                     value = pass,
                     display = if (pass.isBlank()) "" else "••••••",
+                    password = true,
                     placeholder = "password",
                     modifier = Modifier.padding(top = 16.dp),
                     onResult = { viewModel.setPass(it) },
@@ -251,7 +173,7 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
                 TextEntryField(
                     label = "Queued flash (ms)",
                     value = flashMs.toString(),
-                    placeholder = MusicSettings.DEFAULT_QUEUED_FLASH_MS.toString(),
+                    placeholder = SettingsStore.DEFAULT_QUEUED_FLASH_MS.toString(),
                     modifier = Modifier.padding(top = 16.dp),
                     onResult = { viewModel.setFlashMs(it) },
                 )

@@ -1,9 +1,8 @@
 package com.thelightphone.music.ui
 
 import com.thelightphone.music.app.AppControl
-import com.thelightphone.music.app.FakeDataStore
-import com.thelightphone.music.app.MusicSettings
 import com.thelightphone.music.app.Session
+import com.thelightphone.music.app.SettingsStore
 import com.thelightphone.music.app.Tunables
 import com.thelightphone.music.subsonic.SubsonicCredentials
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +37,19 @@ private class FakeAppControl : AppControl {
     override suspend fun clearMetadataCache() { metadataCleared = true }
 }
 
+/** Settings held in memory. */
+private class FakeSettingsStore(var credentials: SubsonicCredentials? = null) : SettingsStore {
+    var tunables = Tunables()
+    var flashMs = SettingsStore.DEFAULT_QUEUED_FLASH_MS
+
+    override suspend fun loadCredentials() = credentials
+    override suspend fun saveCredentials(creds: SubsonicCredentials) { credentials = creds }
+    override suspend fun loadTunables() = tunables
+    override suspend fun saveTunables(tunables: Tunables) { this.tunables = tunables }
+    override suspend fun loadQueuedFlashMs() = flashMs
+    override suspend fun saveQueuedFlashMs(ms: Long) { flashMs = ms }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
 
@@ -54,7 +66,7 @@ class SettingsViewModelTest {
     @Test
     fun `save applies trimmed credentials and reports Connected when the server answers`() = runTest {
         val app = FakeAppControl()
-        val vm = SettingsViewModel(FakeDataStore(), app)
+        val vm = SettingsViewModel(FakeSettingsStore(), app)
         vm.setUrl(" https://m.example.com ")
         vm.setUser(" alice ")
         vm.setPass("pw")
@@ -68,7 +80,7 @@ class SettingsViewModelTest {
     @Test
     fun `save surfaces the connection failure reason`() = runTest {
         val app = FakeAppControl().apply { pingResult = "Wrong username or password." }
-        val vm = SettingsViewModel(FakeDataStore(), app)
+        val vm = SettingsViewModel(FakeSettingsStore(), app)
 
         vm.save()
 
@@ -77,8 +89,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `stored settings load into the form`() = runTest {
-        val store = FakeDataStore()
-        MusicSettings.save(store, SubsonicCredentials("https://m.example.com", "alice", "pw"))
+        val store = FakeSettingsStore(SubsonicCredentials("https://m.example.com", "alice", "pw"))
 
         val vm = SettingsViewModel(store, FakeAppControl())
 
@@ -90,7 +101,7 @@ class SettingsViewModelTest {
     @Test
     fun `flash duration is clamped to its bounds and applied live`() = runTest {
         val app = FakeAppControl()
-        val vm = SettingsViewModel(FakeDataStore(), app)
+        val vm = SettingsViewModel(FakeSettingsStore(), app)
 
         vm.setFlashMs("50") // below the 100ms floor
 
@@ -104,7 +115,7 @@ class SettingsViewModelTest {
     @Test
     fun `tunables are clamped and applied live`() = runTest {
         val app = FakeAppControl()
-        val vm = SettingsViewModel(FakeDataStore(), app)
+        val vm = SettingsViewModel(FakeSettingsStore(), app)
 
         vm.setCacheBudgetMb("999999") // above the 20000 MB ceiling
 
@@ -115,7 +126,7 @@ class SettingsViewModelTest {
     @Test
     fun `clearing the metadata cache reports status`() = runTest {
         val app = FakeAppControl()
-        val vm = SettingsViewModel(FakeDataStore(), app)
+        val vm = SettingsViewModel(FakeSettingsStore(), app)
 
         vm.clearMetadataCache()
 

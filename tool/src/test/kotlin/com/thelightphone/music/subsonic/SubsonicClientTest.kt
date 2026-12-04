@@ -195,4 +195,32 @@ class SubsonicClientTest {
         assertEquals(null, tracks[1].coverArt, "absent on the wire stays absent")
         Unit
     }
+
+    @Test
+    fun `trackBytes downloads the body of the track's stream URL`() = runBlocking {
+        val engine = MockEngine { respond("12345678", HttpStatusCode.OK) }
+        val sut = SubsonicClient(SubsonicCredentials("https://music.example.com", "alice", "sw0rdfish"), HttpClient(engine))
+
+        assertEquals("12345678", sut.trackBytes("t1").decodeToString())
+
+        val url = engine.requestHistory.single().url
+        assertTrue(url.encodedPath.endsWith("/rest/stream"))
+        assertEquals("t1", url.parameters["id"])
+    }
+
+    @Test
+    fun `coverBytes asks for the sized cover and is null when the server refuses`() = runBlocking {
+        var status = HttpStatusCode.OK
+        val engine = MockEngine { respond(byteArrayOf(1, 2, 3), status) }
+        val sut = SubsonicClient(SubsonicCredentials("https://music.example.com", "alice", "sw0rdfish"), HttpClient(engine))
+
+        assertEquals(listOf<Byte>(1, 2, 3), sut.coverBytes("al1", 240)?.toList())
+        val url = engine.requestHistory.single().url
+        assertTrue(url.encodedPath.endsWith("/rest/getCoverArt"))
+        assertEquals("al1", url.parameters["id"])
+        assertEquals("240", url.parameters["size"])
+
+        status = HttpStatusCode.NotFound
+        assertEquals(null, sut.coverBytes("missing", 240))
+    }
 }
