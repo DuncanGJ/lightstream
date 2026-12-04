@@ -1,6 +1,7 @@
 package com.thelightphone.music.art
 
 import kotlinx.coroutines.runBlocking
+import java.io.IOException
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -17,11 +18,19 @@ private class FakeCodec : ArtCodec {
 }
 
 /** [body] is what the server sends for any cover; null is a server with no art for it. */
-private class Fixture(body: ByteArray? = byteArrayOf(0, 0, -1, -1)) {
+private class Fixture(body: ByteArray? = byteArrayOf(0, 0, -1, -1), var unreachable: Boolean = false) {
     /** Every cover asked of the server, as (id, size). */
     val requests = mutableListOf<Pair<String, Int>>()
     val dir = createTempDirectory("art-test").toFile()
-    val art = AlbumArt({ id, size -> requests.add(id to size); body }, dir, FakeCodec())
+    val art = AlbumArt(
+        { id, size ->
+            if (unreachable) throw IOException("unreachable")
+            requests.add(id to size)
+            body
+        },
+        dir,
+        FakeCodec(),
+    )
 }
 
 class AlbumArtTest {
@@ -63,6 +72,18 @@ class AlbumArtTest {
         val f = Fixture(body = byteArrayOf(1))
 
         assertNull(f.art.png("al1"))
+        Unit
+    }
+
+    @Test
+    fun `an unreachable server yields no art instead of throwing, and a later attempt retries`() = runBlocking {
+        val f = Fixture(unreachable = true)
+
+        assertNull(f.art.png("al1"), "art is warmed from an app-wide job; a throw there ends the process")
+        assertTrue(f.dir.listFiles().isNullOrEmpty())
+
+        f.unreachable = false
+        assertNotNull(f.art.png("al1"))
         Unit
     }
 
