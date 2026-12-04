@@ -23,6 +23,7 @@ import com.thelightphone.music.app.MusicApp
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.playback.showsPause
 import com.thelightphone.sdk.SimpleLightScreen
+import com.thelightphone.sdk.textentry.LightTextEditResult
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightIcon
@@ -192,6 +193,7 @@ fun SimpleLightScreen<*>.TextEntryField(
     value: String,
     placeholder: String = "",
     display: String = value,
+    password: Boolean = false,
     modifier: Modifier = Modifier,
     onResult: (String) -> Unit,
 ) {
@@ -199,15 +201,19 @@ fun SimpleLightScreen<*>.TextEntryField(
         label = label,
         value = display,
         placeholder = placeholder,
-        onClick = { openTextEntry(label, value, onResult) },
+        onClick = { openTextEntry(label, value, password, onResult) },
         modifier = modifier,
     )
 }
 
 /** Open the keyboard editor from any affordance (e.g. the top-bar filter icon). Same invariant as [TextEntryField]. */
-fun SimpleLightScreen<*>.openTextEntry(title: String, initial: String, onResult: (String) -> Unit) {
-    navigateTo(
-        screenFactory = { TextEntryScreen(it, title, initial) },
-        resultCallback = onResult,
-    )
+fun SimpleLightScreen<*>.openTextEntry(
+    title: String,
+    initial: String,
+    password: Boolean = false,
+    onResult: (String) -> Unit,
+) {
+    editText(title, initial, singleLine = true, password = password) {
+        if (it is LightTextEditResult.Submitted) onResult(it.text)
+    }
 }
