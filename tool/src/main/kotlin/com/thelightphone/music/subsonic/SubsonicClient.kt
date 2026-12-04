@@ -12,6 +12,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -128,7 +129,16 @@ class SubsonicClient(
     fun coverArtUrl(coverArtId: String, sizePx: Int): String =
         buildUrl("getCoverArt", mapOf("id" to coverArtId, "size" to sizePx.toString()))
 
-    override suspend fun trackBytes(trackId: String): ByteArray = http.get(streamUrl(trackId)).body()
+    /** Throws unless the server answered with audio: an error body must never be cached as a track. */
+    override suspend fun trackBytes(trackId: String): ByteArray {
+        val response = http.get(streamUrl(trackId))
+        // Subsonic reports a failed stream as HTTP 200 with a JSON or XML error body.
+        val subtype = response.contentType()?.contentSubtype
+        if (!response.status.isSuccess() || subtype == "json" || subtype == "xml") {
+            throw SubsonicException(0, "stream failed: HTTP ${response.status.value}, ${response.contentType()}")
+        }
+        return response.body()
+    }
 
     override suspend fun coverBytes(coverArtId: String, sizePx: Int): ByteArray? {
         val response = http.get(coverArtUrl(coverArtId, sizePx))
