@@ -1,26 +1,19 @@
 package com.thelightphone.music.library
 
 import com.thelightphone.music.cache.MetadataCacheEntity
-import com.thelightphone.music.subsonic.SubsonicClient
-import com.thelightphone.music.subsonic.SubsonicCredentials
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.headersOf
+import com.thelightphone.music.model.Album
+import com.thelightphone.music.model.Artist
+import com.thelightphone.music.model.SearchResults
+import com.thelightphone.music.model.Track
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
-import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-private const val ARTISTS_RESPONSE =
-    """{"subsonic-response":{"status":"ok","version":"1.16.1","artists":{"index":[
-        {"name":"B","artist":[{"id":"ar1","name":"Beatles","albumCount":2}]},
-        {"name":"Z","artist":[{"id":"ar2","name":"Zappa","albumCount":5}]}
-    ]}}}"""
+private val ARTISTS = listOf(Artist("ar1", "Beatles", 2), Artist("ar2", "Zappa", 5))
+
+private fun album(id: String, name: String) = Album(id, name, null, null, null, songCount = 1)
 
 /** JSON of the domain list exactly as the repository would persist it. */
 private const val CACHED_OLD = """[{"id":"old","name":"Old Artist","albumCount":1}]"""
@@ -31,11 +24,7 @@ private fun repository(
     dao: FakeMetadataDao = FakeMetadataDao(),
     offline: Boolean = false,
 ): Pair<LibraryRepository, FakeMetadataDao> {
-    val engine = MockEngine {
-        if (offline) throw IOException("offline")
-        respond(ARTISTS_RESPONSE, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
-    }
-    val client = SubsonicClient(SubsonicCredentials("https://s.test", "u", "p"), HttpClient(engine))
+    val client = FakeLibraryServer(offline = offline, artists = ARTISTS)
     return LibraryRepository(client, dao, now = { 42L }) to dao
 }
 
@@ -91,28 +80,15 @@ class LibraryRepositoryTest {
 
     // --- albums pagination ---------------------------------------------------
 
-    private fun albumsJson(vararg names: String) =
-        names.joinToString(",") { """{"id":"id-$it","name":"$it","songCount":1}""" }
-            .let { """{"subsonic-response":{"status":"ok","albumList2":{"album":[$it]}}}""" }
-
     @Test
     fun `albums pages through the whole library instead of truncating`() = runBlocking {
-        val engine = MockEngine { request ->
-            val offset = request.url.parameters["offset"]!!.toInt()
-            val body = when (offset) {
-                0 -> albumsJson("A", "B")   // full page: more must follow
-                2 -> albumsJson("C")        // short page: the end
-                else -> albumsJson()
-            }
-            respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
-        }
-        val client = SubsonicClient(SubsonicCredentials("https://s.test", "u", "p"), HttpClient(engine))
+        val client = FakeLibraryServer(albums = listOf("A", "B", "C").map { album("id-$it", it) })
         val repo = LibraryRepository(client, FakeMetadataDao(), now = { 42L }, albumPageSize = 2)
 
         val albums = repo.albums().toList().last()
 
         assertEquals(listOf("A", "B", "C"), albums.map { it.name }, "no silent cap — every page is fetched")
-        assertEquals(2, engine.requestHistory.size)
+        assertEquals(2, client.albumPageRequests, "a full page of two, then the short page that ends it")
     }
 
     // --- search policy ---------------------------------------------------------
@@ -126,15 +102,9 @@ class LibraryRepositoryTest {
 
     @Test
     fun `search maps live results`() = runBlocking {
-        val engine = MockEngine {
-            respond(
-                """{"subsonic-response":{"status":"ok","searchResult3":{
-                    "artist":[{"id":"ar1","name":"Beatles","albumCount":2}],"album":[],"song":[]}}}""",
-                HttpStatusCode.OK,
-                headersOf(HttpHeaders.ContentType, "application/json"),
-            )
-        }
-        val client = SubsonicClient(SubsonicCredentials("https://s.test", "u", "p"), HttpClient(engine))
+        val client = FakeLibraryServer(
+            searchResults = SearchResults(listOf(Artist("ar1", "Beatles", 2)), emptyList(), emptyList()),
+        )
         val repo = LibraryRepository(client, FakeMetadataDao(), now = { 42L })
 
         assertEquals(listOf("Beatles"), repo.search("beat")?.artists?.map { it.name })
@@ -142,18 +112,12 @@ class LibraryRepositoryTest {
 
     // --- songs pages: network-first with cache fallback -------------------------
 
-    private fun songsJson(vararg ids: String) =
-        ids.joinToString(",") { """{"id":"$it","title":"T $it"}""" }
-            .let { """{"subsonic-response":{"status":"ok","searchResult3":{"song":[$it]}}}""" }
-
     @Test
     fun `a songs page is persisted and served from cache offline`() = runBlocking {
         val dao = FakeMetadataDao()
-        val onlineEngine = MockEngine {
-            respond(songsJson("s1", "s2"), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
-        }
+        val songs = listOf("s1", "s2").map { Track(it, "T $it", null, null, null, null, null) }
         val online = LibraryRepository(
-            SubsonicClient(SubsonicCredentials("https://s.test", "u", "p"), HttpClient(onlineEngine)),
+            FakeLibraryServer(songs = songs),
             dao,
             now = { 42L },
         )
@@ -180,15 +144,7 @@ class LibraryRepositoryTest {
         // Stale cache: the artist used to have one album.
         dao.rows["artist-albums/ar1"] =
             MetadataCacheEntity("artist-albums/ar1", cachedAlbumJson("al1", "Old"), 0)
-        val engine = MockEngine {
-            respond(
-                """{"subsonic-response":{"status":"ok","artist":{"id":"ar1","name":"X","album":[
-                    {"id":"al1","name":"Old","songCount":1},{"id":"al2","name":"New","songCount":1}]}}}""",
-                HttpStatusCode.OK,
-                headersOf(HttpHeaders.ContentType, "application/json"),
-            )
-        }
-        val client = SubsonicClient(SubsonicCredentials("https://s.test", "u", "p"), HttpClient(engine))
+        val client = FakeLibraryServer(artistAlbums = listOf(album("al1", "Old"), album("al2", "New")))
         val repo = LibraryRepository(client, dao, now = { 42L })
 
         val albums = repo.artistAlbumsNow("ar1")

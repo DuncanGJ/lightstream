@@ -1,56 +1,35 @@
 package com.thelightphone.music.ui
 
 import com.thelightphone.music.cache.MetadataCacheEntity
+import com.thelightphone.music.library.FakeLibraryServer
 import com.thelightphone.music.library.FakeMetadataDao
 import com.thelightphone.music.library.LibraryRepository
+import com.thelightphone.music.model.Album
 import com.thelightphone.music.model.Artist
-import com.thelightphone.music.subsonic.SubsonicClient
-import com.thelightphone.music.subsonic.SubsonicCredentials
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.headersOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import java.io.IOException
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-private const val NO_ARTISTS = """{"subsonic-response":{"status":"ok","artists":{"index":[]}}}"""
-
 /** Domain-shaped Album JSON exactly as the repository persists it (no field omitted). */
 private const val CACHED_SINGLE_ALBUM =
     """[{"id":"al-Only","name":"Only","artist":null,"artistId":null,"year":null,"songCount":1}]"""
 
-private fun artistJson(vararg albumNames: String): String {
-    val albums = albumNames.joinToString(",") { """{"id":"al-$it","name":"$it","songCount":1}""" }
-    return """{"subsonic-response":{"status":"ok","artist":{"id":"ar1","name":"X","album":[$albums]}}}"""
-}
-
-/** A library whose getArtist endpoint serves [albumNames]; offline throws instead. */
+/** A library whose server reports [albumNames] for the artist; offline throws instead. */
 private fun library(
     dao: FakeMetadataDao = FakeMetadataDao(),
     offline: Boolean = false,
     vararg albumNames: String,
 ): LibraryRepository {
-    val engine = MockEngine { request ->
-        if (offline) throw IOException("offline")
-        val body = when {
-            request.url.encodedPath.endsWith("getArtists") -> NO_ARTISTS
-            else -> artistJson(*albumNames)
-        }
-        respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
-    }
-    val client = SubsonicClient(SubsonicCredentials("https://s.test", "u", "p"), HttpClient(engine))
+    val albums = albumNames.map { Album("al-$it", it, null, null, null, songCount = 1) }
+    val client = FakeLibraryServer(offline = offline, artistAlbums = albums)
     return LibraryRepository(client, dao, now = { 42L })
 }
 

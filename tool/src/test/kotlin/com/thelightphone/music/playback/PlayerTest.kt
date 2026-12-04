@@ -1,23 +1,14 @@
 package com.thelightphone.music.playback
 
-import com.thelightphone.music.cache.CacheDao
-import com.thelightphone.music.cache.CachedTrackEntity
-import com.thelightphone.music.cache.TrackCache
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.queue.ListSource
-import com.thelightphone.music.subsonic.SubsonicClient
-import com.thelightphone.music.subsonic.SubsonicCredentials
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
-import kotlin.io.path.createTempDirectory
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -33,17 +24,16 @@ private fun track(id: String) = Track(
     durationSec = null,
 )
 
-private class FakeCacheDao : CacheDao {
-    val rows = LinkedHashMap<String, CachedTrackEntity>()
-    override suspend fun get(id: String): CachedTrackEntity? = rows[id]
-    override suspend fun upsert(entity: CachedTrackEntity) { rows[entity.trackId] = entity }
-    override suspend fun touch(id: String, t: Long) { rows[id]?.let { rows[id] = it.copy(lastAccessedAt = t) } }
-    override suspend fun totalBytes(): Long? = if (rows.isEmpty()) null else rows.values.sumOf { it.bytes }
-    override suspend fun lruOrder(): List<CachedTrackEntity> = rows.values.sortedBy { it.lastAccessedAt }
-    override suspend fun deleteById(id: String) { rows.remove(id) }
-    override suspend fun count(): Int = rows.size
-    override suspend fun all(): List<CachedTrackEntity> = rows.values.toList()
-    override suspend fun clearAll() { rows.clear() }
+/** The Rolling cache, faked: a set of cached ids, and a record of every track it was asked to keep ready. */
+private class FakeRollingCache : RollingCache {
+    private val cached = CopyOnWriteArrayList<String>()
+    val prefetchRequests = CopyOnWriteArrayList<String>()
+
+    override suspend fun localPath(trackId: String): String? = if (trackId in cached) "/cache/$trackId.mp3" else null
+    override suspend fun touch(trackId: String) = Unit
+    override suspend fun prefetch(tracks: List<Track>) {
+        tracks.forEach { prefetchRequests.add(it.id); cached.addIfAbsent(it.id) }
+    }
 }
 
 /**
@@ -119,12 +109,9 @@ private class FakePlaybackController : PlaybackController {
 }
 
 private class Fixture(scope: CoroutineScope) {
-    val engine = MockEngine { respond("12345678", HttpStatusCode.OK) }
-    private val http = HttpClient(engine)
-    val subsonic = SubsonicClient(SubsonicCredentials("https://s.test", "u", "p"), http)
-    val cache = TrackCache(FakeCacheDao(), subsonic, createTempDirectory("player-test").toFile())
+    val cache = FakeRollingCache()
     val controller = FakePlaybackController()
-    val player = Player(cache, controller, scope, resolveRemote = { AudioSource.Remote(subsonic.streamUrl(it)) })
+    val player = Player(cache, controller, scope, resolveRemote = { AudioSource.Remote("https://s.test/stream?id=$it") })
 }
 
 /** The observable queue window, as ids — the queue page's exact view of the Player. */
@@ -291,7 +278,7 @@ class PlayerTest {
         awaitUntil("queued") { f.player.upcomingIds() == listOf("x") }
 
         assertTrue(f.controller.windows.isEmpty(), "nothing may start on its own")
-        assertTrue(f.engine.requestHistory.isEmpty(), "idle queueing must not prefetch or stream")
+        assertTrue(f.cache.prefetchRequests.isEmpty(), "idle queueing must not prefetch or stream")
         f.player.release()
     }
 
@@ -408,7 +395,7 @@ class PlayerTest {
 
         f.player.addToQueue(track("x")) // now up next — the prefetch window must include it
         awaitUntil("x prefetched") {
-            f.engine.requestHistory.any { it.url.parameters["id"] == "x" }
+            "x" in f.cache.prefetchRequests
         }
         f.player.release()
     }

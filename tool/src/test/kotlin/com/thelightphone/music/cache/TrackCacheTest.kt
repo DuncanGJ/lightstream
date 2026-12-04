@@ -1,12 +1,6 @@
 package com.thelightphone.music.cache
 
 import com.thelightphone.music.model.Track
-import com.thelightphone.music.subsonic.SubsonicClient
-import com.thelightphone.music.subsonic.SubsonicCredentials
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import kotlin.io.path.createTempDirectory
@@ -42,13 +36,13 @@ private class FakeCacheDao : CacheDao {
 private const val BODY = "12345678" // 8 bytes per "track"
 
 private class Fixture(budgetBytes: Long = Long.MAX_VALUE) {
-    val engine = MockEngine { respond(BODY, HttpStatusCode.OK) }
+    val server = FakeTrackServer(BODY)
     val dao = FakeCacheDao()
     val dir: File = createTempDirectory("trackcache-test").toFile()
     private var clock = 0L
     val cache = TrackCache(
         dao = dao,
-        server = SubsonicClient(SubsonicCredentials("https://s.test", "u", "p"), HttpClient(engine)),
+        server = server,
         dir = dir,
         budgetBytes = { budgetBytes },
         now = { ++clock },
@@ -74,7 +68,7 @@ class TrackCacheTest {
         f.cache.prefetch(listOf(track("t1")))
         f.cache.prefetch(listOf(track("t1")))
 
-        assertEquals(1, f.engine.requestHistory.size)
+        assertEquals(1, f.server.requested.size)
     }
 
     @Test
@@ -87,7 +81,7 @@ class TrackCacheTest {
 
         assertNull(f.cache.localPath("t1"), "missing file must not be served")
         f.cache.prefetch(listOf(track("t1")))
-        assertEquals(2, f.engine.requestHistory.size, "self-heal must allow a re-download")
+        assertEquals(2, f.server.requested.size, "self-heal must allow a re-download")
         assertNotNull(f.cache.localPath("t1"))
     }
 

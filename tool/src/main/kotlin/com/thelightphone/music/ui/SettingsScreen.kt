@@ -15,12 +15,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.viewModelScope
 import com.thelightphone.music.app.AppControl
 import com.thelightphone.music.app.MusicApp
-import com.thelightphone.music.app.MusicSettings
+import com.thelightphone.music.app.DataStoreSettings
+import com.thelightphone.music.app.SettingsStore
 import com.thelightphone.music.app.Tunables
 import com.thelightphone.music.cache.CacheUsage
 import com.thelightphone.music.subsonic.SubsonicCredentials
@@ -109,7 +108,7 @@ class TextEntryScreen(
 }
 
 class SettingsViewModel(
-    private val dataStore: DataStore<Preferences>,
+    private val settings: SettingsStore,
     private val app: AppControl,
 ) : LightViewModel<Unit>() {
     private val _url = MutableStateFlow("")
@@ -120,7 +119,7 @@ class SettingsViewModel(
     val pass: StateFlow<String> = _pass.asStateFlow()
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status.asStateFlow()
-    private val _flashMs = MutableStateFlow(MusicSettings.DEFAULT_QUEUED_FLASH_MS)
+    private val _flashMs = MutableStateFlow(SettingsStore.DEFAULT_QUEUED_FLASH_MS)
     val flashMs: StateFlow<Long> = _flashMs.asStateFlow()
 
     // --- dev/debug tunables ----------------------------------------------------
@@ -133,13 +132,13 @@ class SettingsViewModel(
 
     init {
         viewModelScope.launch {
-            MusicSettings.load(dataStore)?.let {
+            settings.loadCredentials()?.let {
                 _url.value = it.baseUrl
                 _user.value = it.username
                 _pass.value = it.password
             }
-            _flashMs.value = MusicSettings.loadQueuedFlashMs(dataStore)
-            _tunables.value = MusicSettings.loadTunables(dataStore)
+            _flashMs.value = settings.loadQueuedFlashMs()
+            _tunables.value = settings.loadTunables()
             _cacheUsage.value = app.session.value?.trackCache?.usage()
         }
     }
@@ -207,7 +206,7 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
     override val viewModelClass: Class<SettingsViewModel>
         get() = SettingsViewModel::class.java
 
-    override fun createViewModel() = SettingsViewModel(lightContext.dataStore, MusicApp)
+    override fun createViewModel() = SettingsViewModel(DataStoreSettings(lightContext.dataStore), MusicApp.control)
 
     @Composable
     override fun Content() {
@@ -251,7 +250,7 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
                 TextEntryField(
                     label = "Queued flash (ms)",
                     value = flashMs.toString(),
-                    placeholder = MusicSettings.DEFAULT_QUEUED_FLASH_MS.toString(),
+                    placeholder = SettingsStore.DEFAULT_QUEUED_FLASH_MS.toString(),
                     modifier = Modifier.padding(top = 16.dp),
                     onResult = { viewModel.setFlashMs(it) },
                 )

@@ -1,12 +1,7 @@
 package com.thelightphone.music.art
 
-import com.thelightphone.music.subsonic.SubsonicClient
-import com.thelightphone.music.subsonic.SubsonicCredentials
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
+import java.io.IOException
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -22,12 +17,20 @@ private class FakeCodec : ArtCodec {
     override fun encodePng(image: Gray): ByteArray = ByteArray(image.pixels.size) { image.pixels[it].toByte() }
 }
 
-private class Fixture(status: HttpStatusCode = HttpStatusCode.OK, body: ByteArray = byteArrayOf(0, 0, -1, -1)) {
-    val engine = MockEngine { respond(body, status) }
-    private val http = HttpClient(engine)
-    val subsonic = SubsonicClient(SubsonicCredentials("https://s.test", "u", "p"), http)
+/** [body] is what the server sends for any cover; null is a server with no art for it. */
+private class Fixture(body: ByteArray? = byteArrayOf(0, 0, -1, -1), var unreachable: Boolean = false) {
+    /** Every cover asked of the server, as (id, size). */
+    val requests = mutableListOf<Pair<String, Int>>()
     val dir = createTempDirectory("art-test").toFile()
-    val art = AlbumArt(subsonic, dir, FakeCodec())
+    val art = AlbumArt(
+        { id, size ->
+            if (unreachable) throw IOException("unreachable")
+            requests.add(id to size)
+            body
+        },
+        dir,
+        FakeCodec(),
+    )
 }
 
 class AlbumArtTest {
@@ -40,9 +43,8 @@ class AlbumArtTest {
         val second = assertNotNull(f.art.png("al1"))
 
         assertContentEquals(first, second)
-        assertEquals(1, f.engine.requestHistory.size, "second call must come from disk")
+        assertEquals(listOf("al1" to AlbumArt.ART_SIZE_PX), f.requests, "second call must come from disk")
         assertTrue(f.dir.resolve("al1.png").exists())
-        assertTrue(f.engine.requestHistory.single().url.toString().contains("getCoverArt"))
         Unit
     }
 
@@ -58,7 +60,7 @@ class AlbumArtTest {
 
     @Test
     fun `a server error yields no art and leaves nothing on disk`() = runBlocking {
-        val f = Fixture(status = HttpStatusCode.NotFound)
+        val f = Fixture(body = null)
 
         assertNull(f.art.png("missing"))
         assertTrue(f.dir.listFiles().isNullOrEmpty())
@@ -74,6 +76,18 @@ class AlbumArtTest {
     }
 
     @Test
+    fun `an unreachable server yields no art instead of throwing, and a later attempt retries`() = runBlocking {
+        val f = Fixture(unreachable = true)
+
+        assertNull(f.art.png("al1"), "art is warmed from an app-wide job; a throw there ends the process")
+        assertTrue(f.dir.listFiles().isNullOrEmpty())
+
+        f.unreachable = false
+        assertNotNull(f.art.png("al1"))
+        Unit
+    }
+
+    @Test
     fun `a cover produced this session is served from memory even if its file is gone`() = runBlocking {
         val f = Fixture()
         val first = assertNotNull(f.art.png("al1"))
@@ -82,7 +96,7 @@ class AlbumArtTest {
         val again = assertNotNull(f.art.png("al1"))
 
         assertContentEquals(first, again)
-        assertEquals(1, f.engine.requestHistory.size, "no refetch")
+        assertEquals(1, f.requests.size, "no refetch")
         Unit
     }
 }

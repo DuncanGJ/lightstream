@@ -1,6 +1,5 @@
 package com.thelightphone.music.playback
 
-import com.thelightphone.music.cache.TrackCache
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.queue.Queue
 import com.thelightphone.music.queue.RepeatMode
@@ -15,10 +14,22 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/** What the [Player] needs from the Rolling cache (CONTEXT.md). */
+interface RollingCache {
+    /** Absolute path of the cached file for [trackId], or null if it is not cached. */
+    suspend fun localPath(trackId: String): String?
+
+    /** Mark [trackId] as most recently used. */
+    suspend fun touch(trackId: String)
+
+    /** Keep [tracks] ready: download any that are not cached yet. */
+    suspend fun prefetch(tracks: List<Track>)
+}
+
 /**
  * The single owner of playback state. It drives the [Queue] (every queue call is confined to
  * [scope] — the queue itself is not thread-safe), resolves each track to a cached file or a remote
- * Stream URL via [TrackCache]/[SubsonicClient], and hands the [PlaybackController] seam a *window*
+ * Stream URL via [RollingCache]/[SubsonicClient], and hands the [PlaybackController] seam a *window*
  * of tracks — the current one plus what follows it — so playback survives the tool screen being
  * gone (ADR-0003). The player then walks that window on its own and the queue cursor follows via
  * [PlaybackController.onIndexChanged]; the tool is a bookkeeper for playback, no longer its heartbeat.
@@ -28,7 +39,7 @@ import kotlinx.coroutines.launch
  * [current], [state], [upcoming] and [repeatMode], and calls the methods here.
  */
 class Player(
-    private val cache: TrackCache,
+    private val cache: RollingCache,
     private val controller: PlaybackController,
     private val scope: CoroutineScope,
     private val prefetchDepth: () -> Int = { DEFAULT_PREFETCH_DEPTH }, // supplier: Settings-tunable live

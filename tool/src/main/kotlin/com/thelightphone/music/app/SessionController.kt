@@ -1,0 +1,121 @@
+package com.thelightphone.music.app
+
+import com.thelightphone.music.art.AlbumArt
+import com.thelightphone.music.art.AndroidArtCodec
+import com.thelightphone.music.cache.CacheDatabase
+import com.thelightphone.music.cache.MetadataDatabase
+import com.thelightphone.music.cache.TrackCache
+import com.thelightphone.music.library.LibraryRepository
+import com.thelightphone.music.playback.AudioSource
+import com.thelightphone.music.playback.LightAudioPlaybackController
+import com.thelightphone.music.playback.Player
+import com.thelightphone.music.subsonic.SubsonicClient
+import com.thelightphone.music.subsonic.SubsonicCredentials
+import com.thelightphone.sdk.audio.LightAudio
+import io.ktor.client.HttpClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import java.io.File
+
+/**
+ * The running app's state: the current [Session], the live tunables, and what Settings can do to
+ * them. The production [AppControl]. [MusicApp] constructs one from the process-wide resources;
+ * this class wires each Session from them and never reaches for a singleton.
+ */
+class SessionController(
+    private val scope: CoroutineScope,
+    private val http: HttpClient,
+    private val db: CacheDatabase,
+    private val metadataDb: MetadataDatabase,
+    private val cacheDir: File,
+    private val artDir: File,
+    private val settings: SettingsStore,
+    /** The SDK audio factory, captured from the first screen — detached playback outlives it. */
+    private val audio: LightAudio,
+) : AppControl {
+
+    private val _session = MutableStateFlow<Session?>(null)
+    override val session: StateFlow<Session?> = _session
+
+    /** How long the queued indicator (＋ → dot) shows; Settings-tunable for on-device dialing. */
+    private val _queuedFlashMs = MutableStateFlow(SettingsStore.DEFAULT_QUEUED_FLASH_MS)
+    val queuedFlashMs: StateFlow<Long> = _queuedFlashMs
+
+    /** Dev/debug tunables, applied live via suppliers — changing one never rebuilds the Player. */
+    private val tunables = MutableStateFlow(Tunables())
+
+    /** Apply what was persisted: tunables first, then a Session if a server is saved. */
+    suspend fun restore() {
+        _queuedFlashMs.value = settings.loadQueuedFlashMs()
+        tunables.value = settings.loadTunables()
+        settings.loadCredentials()?.let { configure(it) }
+    }
+
+    override suspend fun setCredentials(creds: SubsonicCredentials): String? {
+        settings.saveCredentials(creds)
+        val session = configure(creds)
+        return session.subsonic.pingError()
+    }
+
+    override suspend fun setQueuedFlashMs(ms: Long) {
+        settings.saveQueuedFlashMs(ms)
+        _queuedFlashMs.value = ms
+    }
+
+    override suspend fun setTunables(tunables: Tunables) {
+        settings.saveTunables(tunables)
+        this.tunables.value = tunables
+    }
+
+    override suspend fun clearMetadataCache() {
+        metadataDb.metadataDao().clearAll()
+        _session.value?.art?.clear()
+    }
+
+    private fun configure(creds: SubsonicCredentials): Session {
+        _session.value?.player?.release()
+        val client = SubsonicClient(
+            creds,
+            http,
+            bitrateKbps = { tunables.value.streamBitrateKbps },
+        )
+        val cache = TrackCache(
+            db.cacheDao(),
+            client,
+            cacheDir,
+            budgetBytes = { tunables.value.cacheBudgetMb * 1024L * 1024L },
+        )
+        val player = Player(
+            cache,
+            LightAudioPlaybackController(audio, scope),
+            scope,
+            prefetchDepth = { tunables.value.prefetchDepth },
+            resolveRemote = { AudioSource.Remote(client.streamUrl(it)) },
+        )
+        val art = AlbumArt(client, artDir, AndroidArtCodec)
+        val session = Session(client, LibraryRepository(client, metadataDb.metadataDao()), player, cache, art)
+        _session.value = session
+        warmArtWith(session)
+        return session
+    }
+
+    private var artWarmJob: Job? = null
+
+    /**
+     * Have the cover ready before Now Playing asks for it: produce it as soon as a track becomes
+     * current, and the next track's while this one plays, so an auto-advance shows art at once.
+     */
+    private fun warmArtWith(session: Session) {
+        artWarmJob?.cancel()
+        artWarmJob = scope.launch {
+            combine(session.player.current, session.player.upcoming) { now, next ->
+                listOfNotNull(now?.coverArt, next.firstOrNull()?.track?.coverArt)
+            }.distinctUntilChanged().collect { ids -> ids.forEach { session.art.warm(it) } }
+        }
+    }
+}
