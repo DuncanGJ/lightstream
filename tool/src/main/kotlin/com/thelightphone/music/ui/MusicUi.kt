@@ -107,7 +107,8 @@ fun MenuRow(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .lightClickable(onClick = onClick)
-            .padding(vertical = 16.dp),
+            // 10 dp fits all seven Home rows on the LP3, with or without the now-playing bar.
+            .padding(vertical = 10.dp),
     )
 }
 
