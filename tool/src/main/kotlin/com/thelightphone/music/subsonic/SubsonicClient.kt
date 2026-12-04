@@ -52,11 +52,14 @@ class SubsonicClient(
     }
 
     /** Null if the server is reachable and responds OK; otherwise a short failure reason. */
+    /** Null when the server answers; the server's own message when it refuses; [UNREACHABLE] when nothing answers. */
     suspend fun pingError(): String? = try {
-        request("ping") // throws SubsonicException (e.g. bad credentials) or IO errors
+        request("ping")
         null
+    } catch (e: SubsonicException) {
+        e.message?.take(200) ?: UNREACHABLE
     } catch (e: Exception) {
-        e.message?.take(200) ?: "connection failed"
+        UNREACHABLE
     }
 
     override suspend fun getArtists(): List<Artist> =
@@ -188,6 +191,8 @@ class SubsonicClient(
     private fun String.enc(): String = URLEncoder.encode(this, "UTF-8")
 
     companion object {
+        /** [pingError]'s answer when the request failed before the server could reply. */
+        const val UNREACHABLE = "server unreachable"
         private const val PROTOCOL_VERSION = "1.16.1"
         const val STREAM_BITRATE_KBPS = 256
         const val STREAM_FORMAT = "mp3"

@@ -92,7 +92,7 @@ class SearchScreen(sealedActivity: SealedLightActivity) :
 
             if (failed) {
                 LightText(
-                    text = "Search needs the server — try again online.",
+                    text = unreachableMessage(lightContext.connectivity.currentStatus.isConnected, "try again"),
                     variant = LightTextVariant.Copy,
                     lighten = true,
                     modifier = Modifier.padding(vertical = 16.dp),
