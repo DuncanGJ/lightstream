@@ -196,6 +196,8 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
             val roomPx = with(density) { minOf(maxWidth.toPx(), maxHeight.toPx()) }.toInt()
             val sidePx = when {
                 roomPx >= base * AlbumArt.ART_DISPLAY_SCALE -> base * AlbumArt.ART_DISPLAY_SCALE
+                // 1.5x fills the room the LP3 leaves (about 377 px) with whole 3-for-2 pixel steps.
+                roomPx >= base * 3 / 2 -> base * 3 / 2
                 roomPx >= base -> base
                 else -> roomPx.coerceAtLeast(0)
             }
