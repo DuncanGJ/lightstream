@@ -8,6 +8,7 @@ import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 /** The platform half of album art: image bytes ↔ luminance. Android-backed in production, faked in tests. */
 interface ArtCodec {
@@ -21,7 +22,7 @@ interface ArtCodec {
  * Album art for Now Playing (ADR-0005): one `getCoverArt` fetch per cover id, server-resized to
  * [ART_SIZE_PX], turned into the dithered iPod look once, and kept as a small PNG under [dir].
  * Nothing is ever re-dithered; a cover seen once is available offline. Failures (no art, server
- * error, undecodable body) are simply "no art" and leave nothing on disk, so a later attempt retries.
+ * error, unreachable server, undecodable body) are simply "no art" and leave nothing on disk, so a later attempt retries.
  */
 class AlbumArt(
     private val http: HttpClient,
@@ -34,7 +35,10 @@ class AlbumArt(
 
     suspend fun png(coverArtId: String): ByteArray? = withContext(Dispatchers.IO) {
         synchronized(memory) { memory[coverArtId] }?.let { return@withContext it }
-        produce(coverArtId)?.also { synchronized(memory) { memory[coverArtId] = it } }
+        // An unreachable server is "no art" too. Art is warmed from an app-wide job and from Now
+        // Playing, neither of which has a handler: an IOException thrown here ends the process.
+        val png = try { produce(coverArtId) } catch (e: IOException) { null }
+        png?.also { synchronized(memory) { memory[coverArtId] = it } }
     }
 
     /** Fetch and dither ahead of need (the track that just started, the one after it). */

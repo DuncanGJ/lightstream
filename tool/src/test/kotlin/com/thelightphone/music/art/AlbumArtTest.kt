@@ -7,6 +7,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
+import java.io.IOException
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -22,8 +23,12 @@ private class FakeCodec : ArtCodec {
     override fun encodePng(image: Gray): ByteArray = ByteArray(image.pixels.size) { image.pixels[it].toByte() }
 }
 
-private class Fixture(status: HttpStatusCode = HttpStatusCode.OK, body: ByteArray = byteArrayOf(0, 0, -1, -1)) {
-    val engine = MockEngine { respond(body, status) }
+private class Fixture(
+    status: HttpStatusCode = HttpStatusCode.OK,
+    body: ByteArray = byteArrayOf(0, 0, -1, -1),
+    var unreachable: Boolean = false,
+) {
+    val engine = MockEngine { if (unreachable) throw IOException("unreachable") else respond(body, status) }
     private val http = HttpClient(engine)
     val subsonic = SubsonicClient(SubsonicCredentials("https://s.test", "u", "p"), http)
     val dir = createTempDirectory("art-test").toFile()
@@ -70,6 +75,18 @@ class AlbumArtTest {
         val f = Fixture(body = byteArrayOf(1))
 
         assertNull(f.art.png("al1"))
+        Unit
+    }
+
+    @Test
+    fun `an unreachable server yields no art instead of throwing, and a later attempt retries`() = runBlocking {
+        val f = Fixture(unreachable = true)
+
+        assertNull(f.art.png("al1"), "art is warmed from an app-wide job; a throw there ends the process")
+        assertTrue(f.dir.listFiles().isNullOrEmpty())
+
+        f.unreachable = false
+        assertNotNull(f.art.png("al1"))
         Unit
     }
 
