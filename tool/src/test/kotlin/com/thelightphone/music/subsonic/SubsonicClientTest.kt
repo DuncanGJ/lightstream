@@ -209,6 +209,21 @@ class SubsonicClientTest {
     }
 
     @Test
+    fun `trackBytes throws when the server answers with an error instead of audio`() = runBlocking {
+        var status = HttpStatusCode.NotFound
+        var type = "audio/mpeg"
+        val engine = MockEngine { respond("oops", status, headersOf(HttpHeaders.ContentType, type)) }
+        val sut = SubsonicClient(SubsonicCredentials("https://music.example.com", "alice", "sw0rdfish"), HttpClient(engine))
+
+        assertFailsWith<SubsonicException> { sut.trackBytes("t1") }
+
+        status = HttpStatusCode.OK
+        type = "application/json"
+        assertFailsWith<SubsonicException> { sut.trackBytes("t1") }
+        Unit
+    }
+
+    @Test
     fun `coverBytes asks for the sized cover and is null when the server refuses`() = runBlocking {
         var status = HttpStatusCode.OK
         val engine = MockEngine { respond(byteArrayOf(1, 2, 3), status) }
