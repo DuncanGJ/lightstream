@@ -99,6 +99,12 @@ private fun NowPlayingBar(onOpen: () -> Unit) {
     )
 }
 
+/** The one line a list screen shows in place of its rows: loading, empty, or failed. */
+@Composable
+fun StatusLine(text: String) {
+    LightText(text, variant = LightTextVariant.Copy, lighten = true, modifier = Modifier.padding(vertical = 16.dp))
+}
+
 @Composable
 fun MenuRow(label: String, onClick: () -> Unit) {
     LightText(

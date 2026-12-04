@@ -38,14 +38,18 @@ class SearchViewModel(
     val results: StateFlow<SearchResults?> = _results.asStateFlow()
     private val _failed = MutableStateFlow(false)
     val failed: StateFlow<Boolean> = _failed.asStateFlow()
+    private val _searching = MutableStateFlow(false)
+    val searching: StateFlow<Boolean> = _searching.asStateFlow()
 
     fun search(q: String) {
         _query.value = q
         if (q.isBlank()) return
         viewModelScope.launch {
+            _searching.value = true
             val r = library.search(q) // Library policy: live, uncached; null offline
             _results.value = r
             _failed.value = r == null
+            _searching.value = false
         }
     }
 
@@ -76,6 +80,7 @@ class SearchScreen(sealedActivity: SealedLightActivity) :
         val query by viewModel.query.collectAsState()
         val results by viewModel.results.collectAsState()
         val failed by viewModel.failed.collectAsState()
+        val searching by viewModel.searching.collectAsState()
 
         MusicScaffold(
             title = "Search",
@@ -90,15 +95,16 @@ class SearchScreen(sealedActivity: SealedLightActivity) :
                 onResult = { viewModel.search(it) },
             )
 
-            if (failed) {
-                LightText(
-                    text = "Search needs the server — try again online.",
-                    variant = LightTextVariant.Copy,
-                    lighten = true,
-                    modifier = Modifier.padding(vertical = 16.dp),
-                )
+            if (searching) {
+                StatusLine("Searching…")
+                return@MusicScaffold
             }
+            if (failed) StatusLine("Search needs the server — try again online.")
             val r = results ?: return@MusicScaffold
+            if (r.artists.isEmpty() && r.albums.isEmpty() && r.tracks.isEmpty()) {
+                StatusLine("No results.")
+                return@MusicScaffold
+            }
             LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (r.artists.isNotEmpty()) {
                     item { SectionHeader("Artists") }
