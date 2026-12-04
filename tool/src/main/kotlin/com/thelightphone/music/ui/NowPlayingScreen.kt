@@ -89,18 +89,31 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
                 // The art takes whatever height is left after everything below it is laid out, so
                 // the transport is never pushed off a short screen; the image picks the largest
                 // whole-pixel scale that fits that slot.
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
                 AlbumArtImage(
                     coverArtId = t.coverArt,
                     dimmed = stopped,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
                 LightText(t.title, variant = LightTextVariant.Subheading, lighten = stopped, maxLines = 1, overflow = TextOverflow.Ellipsis, align = TextAlign.Center)
-                t.artist?.let { LightText(it, variant = LightTextVariant.Detail, lighten = true, maxLines = 1, overflow = TextOverflow.Ellipsis, align = TextAlign.Center, modifier = Modifier.padding(top = 4.dp)) }
-                t.album?.let { LightText(it, variant = LightTextVariant.Fine, lighten = true, maxLines = 1, overflow = TextOverflow.Ellipsis, align = TextAlign.Center) }
+                // A failure message takes the place of the artist and album lines, which keep
+                // their room, so the art and the controls sit where they do in every other state.
+                val error = playback.error
+                Box(contentAlignment = Alignment.Center) {
+                    Column(
+                        modifier = Modifier.alpha(if (error == null) 1f else 0f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        t.artist?.let { LightText(it, variant = LightTextVariant.Detail, lighten = true, maxLines = 1, overflow = TextOverflow.Ellipsis, align = TextAlign.Center, modifier = Modifier.padding(top = 4.dp)) }
+                        t.album?.let { LightText(it, variant = LightTextVariant.Fine, lighten = true, maxLines = 1, overflow = TextOverflow.Ellipsis, align = TextAlign.Center) }
+                    }
+                    error?.let {
+                        LightText(it.userMessage(), variant = LightTextVariant.Detail, align = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(4.dp))
                 // Scrubber: drag anywhere on the bar to seek. Until the duration resolves there is
                 // nothing to scrub into, so it reads as empty and a drag lands on zero.
                 val duration = playback.durationMs
@@ -109,28 +122,19 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
                         colors = LightThemeTokens.colors,
                         progress = if (duration > 0) playback.positionMs.toFloat() / duration else 0f,
                         onValueChange = { fraction -> player.seekTo((fraction * duration).toInt()) },
+                        // Shorter than the SDK's default touch height: the room goes to the art.
+                        modifier = Modifier.height(SCRUBBER_HEIGHT),
                     )
                 }
                 LightText(
                     text = if (stopped) "Stopped · ${formatTime(duration)}" else "${formatTime(playback.positionMs)} / ${formatTime(duration)}",
                     variant = LightTextVariant.Fine,
                     lighten = true,
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 )
 
-                playback.error?.let { error ->
-                    LightText(
-                        text = error.userMessage(),
-                        variant = LightTextVariant.Detail,
-                        align = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -218,6 +222,7 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
 }
 
 /** Transport icon sizes in SDK grid units (SDK default is 2; the play button was 3). */
+private val SCRUBBER_HEIGHT = 32.dp
 private const val TRANSPORT_ICON = 1.5f
 private const val PLAY_ICON = 2.25f
 
