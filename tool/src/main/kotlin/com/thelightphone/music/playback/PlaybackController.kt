@@ -87,8 +87,11 @@ data class PlayableTrack(
 interface PlaybackController {
     val state: StateFlow<PlaybackState>
 
-    /** Replace what is queued for playback with [window], starting at its first entry. */
-    fun play(window: List<PlayableTrack>)
+    /**
+     * Replace what is queued for playback with [window] and start at `window[startIndex]`. The
+     * entries before it are History: a car or headset "previous" steps back into them.
+     */
+    fun play(window: List<PlayableTrack>, startIndex: Int = 0)
     fun pause()
     fun resume()
 

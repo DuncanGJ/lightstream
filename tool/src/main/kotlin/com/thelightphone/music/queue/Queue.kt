@@ -162,6 +162,9 @@ class Queue(
         return entry.track
     }
 
+    /** The last [n] tracks of History, oldest first: what [previous] would return, in reverse. */
+    fun recentHistory(n: Int): List<Track> = history.takeLast(n).map { it.track }
+
     private fun pushHistory(track: Track) {
         history.addLast(HistoryEntry(track, source, cursor, currentOrigin))
         while (history.size > MAX_HISTORY) history.removeFirst()
