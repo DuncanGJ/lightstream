@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
@@ -45,6 +46,7 @@ import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTouchableProgressBar
+import io.github.duncangj.lightstream.R
 import com.thelightphone.sdk.ui.lightClickable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -172,17 +174,22 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
      * The dithered cover at the largest whole-pixel multiple of its 240 px that fits the slot it is
      * given (2× when there is room, else 1×, else shrink-to-fit), sampled nearest-neighbour so each
      * dot stays a crisp square. No art yet leaves an empty square of the same size, so nothing jumps.
+     * A track with no cover, or one whose cover cannot be fetched, shows the missing-art picture.
      */
     @Composable
     private fun AlbumArtImage(coverArtId: String?, dimmed: Boolean, modifier: Modifier = Modifier) {
         var image by remember(coverArtId) { mutableStateOf<ImageBitmap?>(null) }
+        // False while a cover is still loading, so the missing-art picture never flashes before real art.
+        var missing by remember(coverArtId) { mutableStateOf(coverArtId == null) }
         LaunchedEffect(coverArtId) {
             image = coverArtId?.let { id ->
                 session.art.png(id)?.let { png ->
                     withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(png, 0, png.size)?.asImageBitmap() }
                 }
             }
+            missing = image == null
         }
+        val missingArt = ImageBitmap.imageResource(R.drawable.missing_album_art)
         BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val density = LocalDensity.current
             val base = AlbumArt.ART_SIZE_PX
@@ -194,10 +201,10 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
             }
             val side = with(density) { sidePx.toDp() }
             Box(Modifier.size(side).alpha(if (dimmed) 0.4f else 1f), contentAlignment = Alignment.Center) {
-                image?.let {
+                (image ?: missingArt.takeIf { missing })?.let {
                     Image(
                         bitmap = it,
-                        contentDescription = "album art",
+                        contentDescription = if (image != null) "album art" else "no album art",
                         contentScale = ContentScale.FillBounds,
                         filterQuality = FilterQuality.None,
                         modifier = Modifier.size(side),
