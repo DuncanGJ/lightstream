@@ -263,9 +263,14 @@ class Player(
 
     private suspend fun pushWindow(tracks: List<Track>) {
         if (tracks.isEmpty()) return
-        controller.play(tracks.map { PlayableTrack(it.id, resolve(it), it.title, it.artist, it.album, it.durationMs()) })
-        windowIndex = 0
-        windowSize = tracks.size
+        // History rides along behind the start entry, so a car or headset "previous" can step back.
+        val behind = queue.recentHistory(HISTORY_DEPTH)
+        controller.play(
+            (behind + tracks).map { PlayableTrack(it.id, resolve(it), it.title, it.artist, it.album, it.durationMs()) },
+            startIndex = behind.size,
+        )
+        windowIndex = behind.size
+        windowSize = behind.size + tracks.size
         windowStale = false
         cache.touch(tracks.first().id)
         refreshUpcoming()
@@ -291,6 +296,9 @@ class Player(
     companion object {
         const val DEFAULT_PREFETCH_DEPTH = 15
         const val UPCOMING_WINDOW = 50
+
+        /** How many History tracks each pushed window carries behind its start entry. */
+        const val HISTORY_DEPTH = 5
 
         /**
          * How many tracks the player is handed at once. Deep enough that a refill is rare (each one

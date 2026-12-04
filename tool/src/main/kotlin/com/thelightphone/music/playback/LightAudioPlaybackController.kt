@@ -60,6 +60,9 @@ class LightAudioPlaybackController(
 
     private var windowSize = 0
     private var lastIndex = NO_QUEUE_ITEM
+
+    /** True from [play] until the session reports the new window's start entry. */
+    private var awaitingStart = false
     private var endReported = false
 
     /** What playback is meant to be doing; see [TransportIntent]. */
@@ -150,20 +153,26 @@ class LightAudioPlaybackController(
      * the Player keeps the queue cursor and History in step with what is actually playing.
      */
     private fun followIndex(index: Int) {
+        if (awaitingStart) {
+            // Still the old window's index: following it would walk the queue to the wrong track.
+            if (index != lastIndex) return
+            awaitingStart = false
+        }
         if (index == lastIndex) return
         val wasLive = lastIndex != NO_QUEUE_ITEM
         lastIndex = index
         if (wasLive) onIndexChanged?.invoke(index)
     }
 
-    override fun play(window: List<PlayableTrack>) {
+    override fun play(window: List<PlayableTrack>, startIndex: Int) {
         windowSize = window.size
         endReported = false
-        lastIndex = 0
+        lastIndex = startIndex
+        awaitingStart = true
         setIntent(TransportIntent.PLAY)
         scope.launch {
             if (!player.awaitReady()) return@launch
-            player.setMediaQueue(window.map(PlayableTrack::toLightAudioItem), startIndex = 0)
+            player.setMediaQueue(window.map(PlayableTrack::toLightAudioItem), startIndex = startIndex)
             player.play()
         }
     }
@@ -189,6 +198,7 @@ class LightAudioPlaybackController(
     override fun clear() {
         windowSize = 0
         lastIndex = NO_QUEUE_ITEM
+        awaitingStart = false
         setIntent(TransportIntent.PAUSE)
         ifLive {
             it.stop()

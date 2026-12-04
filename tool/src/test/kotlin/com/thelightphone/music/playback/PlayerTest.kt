@@ -46,18 +46,21 @@ private class FakePlaybackController : PlaybackController {
     override var onIndexChanged: ((Int) -> Unit)? = null
     override var onWindowEnd: (() -> Unit)? = null
 
-    /** Every window handed over — a new entry means playback was re-pointed, not just advanced. */
+    /** Every window handed over, from its start entry on — a new entry means playback was re-pointed, not just advanced. */
     val windows = mutableListOf<List<PlayableTrack>>()
-    var index = 0
-        private set
+
+    /** The last window whole, with the History entries the session can step back into. */
+    private var loaded = emptyList<PlayableTrack>()
+    private var index = 0
     var stopped = false
 
     /** What the SDK reports as duration once a window starts; 0 = "stream not prepared yet". */
     var durationOnPlay = 100_000
 
-    override fun play(window: List<PlayableTrack>) {
-        windows.add(window)
-        index = 0
+    override fun play(window: List<PlayableTrack>, startIndex: Int) {
+        windows.add(window.drop(startIndex))
+        loaded = window
+        index = startIndex
         stopped = false
         _state.value = PlaybackState(PlaybackStatus.PLAYING, positionMs = 0, durationMs = durationOnPlay)
     }
@@ -87,8 +90,8 @@ private class FakePlaybackController : PlaybackController {
 
     /** The current entry finishes: the player steps through its window, or runs out of it. */
     fun completeCurrent() {
-        val window = windows.lastOrNull() ?: return
-        if (index + 1 < window.size) {
+        if (loaded.isEmpty()) return
+        if (index + 1 < loaded.size) {
             index++
             onIndexChanged?.invoke(index)
         } else {
@@ -105,7 +108,7 @@ private class FakePlaybackController : PlaybackController {
     }
 
     /** What is coming out of the speaker right now. */
-    val nowPlaying: PlayableTrack? get() = windows.lastOrNull()?.getOrNull(index)
+    val nowPlaying: PlayableTrack? get() = loaded.getOrNull(index)
 }
 
 private class Fixture(scope: CoroutineScope) {
@@ -510,6 +513,21 @@ class PlayerTest {
         awaitUntil("followed back") { f.player.current.value?.id == "a1" }
         assertEquals(1, f.controller.windows.size, "the session already moved; re-pushing would restart a1")
         awaitUntil("up next is a2 again") { f.player.upcomingIds().take(2) == listOf("a2", "a3") }
+        f.player.release()
+    }
+
+    @Test
+    fun `an external previous still steps back after an on-screen skip`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"), track("a3"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        f.player.skipNext() // re-points the session at a2
+        awaitUntil("skipped") { f.controller.nowPlayingId() == "a2" }
+
+        f.controller.retreat()
+
+        awaitUntil("followed back") { f.player.current.value?.id == "a1" }
+        assertEquals("a1", f.controller.nowPlayingId())
         f.player.release()
     }
 
