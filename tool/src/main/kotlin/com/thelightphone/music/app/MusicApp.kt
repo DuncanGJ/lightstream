@@ -3,6 +3,7 @@ package com.thelightphone.music.app
 import com.thelightphone.music.art.AlbumArt
 import com.thelightphone.music.cache.CacheDatabase
 import com.thelightphone.music.cache.MetadataDatabase
+import com.thelightphone.music.cache.PinState
 import com.thelightphone.music.cache.TrackCache
 import com.thelightphone.music.library.LibraryRepository
 import com.thelightphone.music.playback.Player
@@ -81,12 +82,34 @@ object MusicApp {
         controller.flatMapLatest { it?.queuedFlashMs ?: flowOf(SettingsStore.DEFAULT_QUEUED_FLASH_MS) }
             .stateIn(appScope, SharingStarted.Eagerly, SettingsStore.DEFAULT_QUEUED_FLASH_MS)
 
+    /** Pinned downloads (ADR-0007) by track id. A track that is absent is not downloaded. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val pinStates: StateFlow<Map<String, PinState>> =
+        session.flatMapLatest { it?.trackCache?.pinStates ?: flowOf(emptyMap()) }
+            .stateIn(appScope, SharingStarted.Eagerly, emptyMap())
+
+    /**
+     * Runs in the app scope, so the download outlives the screen that asked for it. A failed
+     * download leaves the track not downloaded, which is what its row then shows.
+     */
+    fun pin(trackId: String) {
+        val cache = session.value?.trackCache ?: return
+        appScope.launch { runCatching { cache.pin(trackId) } }
+    }
+
+    fun unpin(trackId: String) {
+        val cache = session.value?.trackCache ?: return
+        appScope.launch { cache.unpin(trackId) }
+    }
+
     fun start(context: SealedLightContext, audio: LightAudio) {
         if (controller.value != null) return
         val started = SessionController(
             scope = appScope,
             http = HttpClient(OkHttp),
-            db = context.buildDatabase(CacheDatabase::class.java, "trackcache.db"),
+            db = context.buildDatabase(CacheDatabase::class.java, "trackcache.db") {
+                addMigrations(CacheDatabase.MIGRATION_1_2)
+            },
             metadataDb = context.buildDatabase(MetadataDatabase::class.java, "metadata.db"),
             cacheDir = File(context.filesDir, "trackcache"),
             artDir = File(context.filesDir, "coverart"),
