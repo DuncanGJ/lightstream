@@ -233,9 +233,10 @@ class Player(
 
     fun cycleRepeat() {
         _repeat.value = when (_repeat.value) {
-            RepeatMode.OFF -> RepeatMode.ALL
-            RepeatMode.ALL -> RepeatMode.ONE
-            RepeatMode.ONE -> RepeatMode.OFF
+            // The iPod's order.
+            RepeatMode.OFF -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.OFF
         }
         windowStale = true // the pushed window was built under the old mode
     }
