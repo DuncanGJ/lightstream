@@ -39,11 +39,15 @@ class TrackCache(
     private val budgetBytes: () -> Long = { DEFAULT_BUDGET_BYTES }, // supplier: Settings-tunable live
     private val now: () -> Long = { System.currentTimeMillis() }, // injectable for deterministic LRU tests
 ) : RollingCache {
-    private val downloading = MutableStateFlow(emptySet<String>())
+    /**
+     * Tracks whose pin was asked for and has not failed. A finished pin stays here, so a track
+     * never reads as not downloaded between the end of its download and the index reporting it.
+     */
+    private val pinAsked = MutableStateFlow(emptySet<String>())
 
     /** The state of every track that is not [PinState.NotDownloaded]. */
-    val pinStates: Flow<Map<String, PinState>> = combine(dao.pinnedIds(), downloading) { pinned, loading ->
-        pinned.associateWith { PinState.Downloaded } + loading.associateWith { PinState.Downloading }
+    val pinStates: Flow<Map<String, PinState>> = combine(dao.pinnedIds(), pinAsked) { pinned, asked ->
+        asked.associateWith { PinState.Downloading } + pinned.associateWith { PinState.Downloaded }
     }
 
     init {
@@ -81,17 +85,19 @@ class TrackCache(
      * Throws what the download threw, and then the track is as it was before the call.
      */
     suspend fun pin(trackId: String) = withContext(Dispatchers.IO) {
-        downloading.update { it + trackId }
+        pinAsked.update { it + trackId }
         try {
             if (localPath(trackId) == null) download(trackId, pinned = true)
             dao.pin(trackId)
-        } finally {
-            downloading.update { it - trackId }
+        } catch (e: Throwable) {
+            pinAsked.update { it - trackId }
+            throw e
         }
     }
 
     /** Delete the pinned copy of [trackId]. It does not go back to being a rolling copy. */
     suspend fun unpin(trackId: String) = withContext(Dispatchers.IO) {
+        pinAsked.update { it - trackId }
         val entry = dao.get(trackId) ?: return@withContext
         File(entry.path).delete()
         dao.deleteById(trackId)
