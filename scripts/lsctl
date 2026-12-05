@@ -197,7 +197,7 @@ install)
     need_phone
     (cd "$root" && ./gradlew :tool:assembleDebug) >&2 || die "the debug build failed. Read the Gradle output above."
     adb install -r "$root/$APK" >&2 \
-        || die "adb install failed. A build signed with another key cannot be replaced; do not uninstall without asking the owner, because that deletes the tool's data."
+        || die "adb install failed. A build signed with another key cannot be replaced. Uninstalling deletes the tool's data, so ask the owner first."
     printf '{"installed":%s,"versionName":%s,"versionCode":%s}\n' \
         "$(jstr "$APK")" "$(jstr "$(version_field versionName)")" "$(version_field versionCode)"
     ;;
