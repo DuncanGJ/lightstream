@@ -23,6 +23,7 @@ On failure it prints a message on stderr and exits non-zero.
   dump               List the visible text nodes with their bounds.
   tap <text>         Tap the node whose text or content description matches.
   back               Press the back key.
+  media <key>        Send a media key, as a car or a headset does.
   wake               Turn the screen on and dismiss the lock screen.
   swipe <x1> <y1> <x2> <y2> [ms]
                      Drag from one point to another.
@@ -79,6 +80,13 @@ EOF
 Usage: scripts/lsctl back
 
 Presses the back key. Prints {"back":true}.
+EOF
+    ;;
+    media) cat <<'EOF'
+Usage: scripts/lsctl media <play|pause|play-pause|next|previous|stop>
+
+Sends a media key to the phone's active media session, the way a car or a headset button does.
+It does not touch the tool's screen. Prints {"media":<key>}.
 EOF
     ;;
     wake) cat <<'EOF'
@@ -263,6 +271,15 @@ back)
     need_phone
     adb shell input keyevent KEYCODE_BACK
     echo '{"back":true}'
+    ;;
+media)
+    case "${1:-}" in
+    play|pause|play-pause|next|previous|stop) ;;
+    *) die "media needs one of play, pause, play-pause, next, previous, stop; got '${1:-}'." ;;
+    esac
+    need_phone
+    adb shell cmd media_session dispatch "$1" > /dev/null
+    printf '{"media":"%s"}\n' "$1"
     ;;
 wake)
     need_phone
