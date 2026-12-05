@@ -208,6 +208,8 @@ copy, but it is outside the [[Rolling cache]]'s budget: eviction, the cache size
 audio cache" all leave it alone. A track is *not downloaded*, *downloading* or *downloaded*.
 An album or an artist is downloaded by the same swipe, one track at a time: it has *none*, *some*
 or *all* of its tracks downloaded, or is *downloading*.
+The Songs screen lists the downloaded tracks by title under "Downloaded", read from the phone
+with no network. That list is the [[Source]] when one of them is played from it.
 
 ## Standing constraint (lifted)
 

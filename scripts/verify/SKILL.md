@@ -67,6 +67,11 @@ Home is titled `LightStream`. With a server configured it lists these rows, each
 the screen of the same name: `Artists`, `Albums`, `Songs`, `Playlists`, `Search`, `Now Playing`,
 `Settings`. Without a server it shows only `Settings`. `back` returns to Home.
 
+Songs has two words under its title, `All` and `Downloaded`; tap one to switch. It opens on `All`.
+`Downloaded` lists the downloaded songs with no network, or the line
+`No downloads yet. Swipe a song right to download it.` The word that is showing is underlined,
+which `dump` does not report: take a `screenshot`.
+
 ## Evidence
 
 A proof shows the action and the state it produced, on the real user path:
