@@ -194,12 +194,18 @@ prefetched-ahead — mirroring the [[Queue]]'s sliding window. Two stores, one i
 
 No Wi-Fi/cellular branching in v1 — bounded depth + lazy fetch keep data in check. The over-cache
 bias lives in **retention** as much as prefetch. LRU eviction, each store under its own budget.
-Deeper dead-zone resilience (cache a whole album before going offline) is the future
-**pinned-download** feature — **not** this cache, which is opportunistic and evictable, never
-guaranteed. Lives in the Tool's private storage, which the SDK's audio service reads directly —
+Deeper dead-zone resilience (keep an album before going offline) is a [[Pinned download]] —
+**not** a rolling copy, which is opportunistic and evictable, never guaranteed. Lives in the Tool's private storage, which the SDK's audio service reads directly —
 it runs in the Tool's own process, so no file-share bridge is needed. A prefetch hit is decided
 when a track enters the [[Playback window]]: one that lands later still streams for that pass,
 and what it streams is saved.
+
+### Pinned download
+A copy of a track the person chose to keep on the phone, by swiping its row and tapping the
+download icon. It stays until the person removes it and plays with no network (ADR-0007). It is
+stored in the prefetch cache with a pinned flag, so playback finds it the way it finds a rolling
+copy, but it is outside the [[Rolling cache]]'s budget: eviction, the cache size limit and "Clear
+audio cache" all leave it alone. A track is *not downloaded*, *downloading* or *downloaded*.
 
 ## Standing constraint (lifted)
 
