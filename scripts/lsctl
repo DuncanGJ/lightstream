@@ -26,7 +26,7 @@ On failure it prints a message on stderr and exits non-zero.
   wake               Turn the screen on and dismiss the lock screen.
   swipe <x1> <y1> <x2> <y2> [ms]
                      Drag from one point to another.
-  wait <text> [--gone] [--timeout <seconds>]
+  wait <text> [--gone] [--timeout <seconds>] [--keep-awake]
                      Wait until a node matching <text> is on screen, or is gone.
   screenshot <path>  Save a PNG of the screen.
   logs               Print recent logcat lines of the tool's process.
@@ -98,10 +98,12 @@ scrubber or to swipe a row. Prints {"swiped":[x1,y1,x2,y2],"ms":..}.
 EOF
     ;;
     wait) cat <<'EOF'
-Usage: scripts/lsctl wait <text> [--gone] [--timeout <seconds>]
+Usage: scripts/lsctl wait <text> [--gone] [--timeout <seconds>] [--keep-awake]
 
 Polls the screen until a node matches <text> the way tap matches it. With --gone it waits until
-no node matches. The timeout is 15 seconds by default. Prints {"waited":<text>,"gone":<true|false>,
+no node matches. The timeout is 15 seconds by default. A wait longer than the phone's screen
+timeout needs --keep-awake, which stops the screen sleeping while it polls; without it the phone
+leaves the tool for the lock screen and the wait reads the wrong screen. Prints {"waited":<text>,"gone":<true|false>,
 "seconds":..}. Exits non-zero when the timeout passes first.
 EOF
     ;;
@@ -282,10 +284,11 @@ swipe)
 wait)
     [ -n "${1:-}" ] || die "wait needs the text to match. Run scripts/lsctl wait --help."
     want=$1; shift
-    gone=false; timeout=15
+    gone=false; timeout=15; keep_awake=false
     while [ $# -gt 0 ]; do
         case "$1" in
         --gone) gone=true ;;
+        --keep-awake) keep_awake=true ;;
         --timeout) shift; timeout=${1:-} ;;
         *) die "unknown option '$1'. Run scripts/lsctl wait --help." ;;
         esac
@@ -294,8 +297,10 @@ wait)
     case "$timeout" in ""|*[!0-9]*) die "--timeout takes whole seconds, got '$timeout'." ;; esac
     start=$(date +%s)
     while :; do
+        [ "$keep_awake" = true ] && adb shell input keyevent KEYCODE_WAKEUP
+        xml=$(ui_xml)
         seen=false
-        ui_xml | parse_nodes tap "$want" > /dev/null 2>&1 && seen=true
+        printf '%s' "$xml" | parse_nodes tap "$want" > /dev/null 2>&1 && seen=true
         [ "$seen" != "$gone" ] && break
         waited=$(( $(date +%s) - start ))
         if [ "$waited" -ge "$timeout" ]; then
