@@ -23,6 +23,11 @@ On failure it prints a message on stderr and exits non-zero.
   dump               List the visible text nodes with their bounds.
   tap <text>         Tap the node whose text or content description matches.
   back               Press the back key.
+  wake               Turn the screen on and dismiss the lock screen.
+  swipe <x1> <y1> <x2> <y2> [ms]
+                     Drag from one point to another.
+  wait <text> [--gone] [--timeout <seconds>]
+                     Wait until a node matching <text> is on screen, or is gone.
   screenshot <path>  Save a PNG of the screen.
   logs               Print recent logcat lines of the tool's process.
   cleanup            Stop the tool and remove the dump file from the phone.
@@ -74,6 +79,30 @@ EOF
 Usage: scripts/lsctl back
 
 Presses the back key. Prints {"back":true}.
+EOF
+    ;;
+    wake) cat <<'EOF'
+Usage: scripts/lsctl wake
+
+Turns the screen on and dismisses a lock screen that has no PIN. Safe to run when the phone is
+already awake. Prints {"awake":true,"unlocked":<true|false>}. Exits non-zero when the phone stays
+locked; unlock it by hand.
+EOF
+    ;;
+    swipe) cat <<'EOF'
+Usage: scripts/lsctl swipe <x1> <y1> <x2> <y2> [ms]
+
+Drags from (x1,y1) to (x2,y2) in screen pixels over [ms] milliseconds, 300 by default. Take the
+coordinates from the bounds that dump prints. Use it to scroll a list, to drag the Now Playing
+scrubber or to swipe a row. Prints {"swiped":[x1,y1,x2,y2],"ms":..}.
+EOF
+    ;;
+    wait) cat <<'EOF'
+Usage: scripts/lsctl wait <text> [--gone] [--timeout <seconds>]
+
+Polls the screen until a node matches <text> the way tap matches it. With --gone it waits until
+no node matches. The timeout is 15 seconds by default. Prints {"waited":<text>,"gone":<true|false>,
+"seconds":..}. Exits non-zero when the timeout passes first.
 EOF
     ;;
     screenshot) cat <<'EOF'
@@ -190,8 +219,8 @@ doctor)
     printf '{"serial":%s,"state":"device","installed":%s,"versionName":%s,"versionCode":%s,"running":%s,"awake":%s,"unlocked":%s,"ok":%s}\n' \
         "$(jstr "$ANDROID_SERIAL")" "$installed" "$(jstr "$name")" "${code:-null}" "$running" "$awake" "$unlocked" "$ok"
     [ "$installed" = true ] || die "$PKG is not installed. Run scripts/lsctl install."
-    [ "$awake" = true ] || die "the screen is asleep. Run: adb shell input keyevent KEYCODE_WAKEUP"
-    [ "$unlocked" = true ] || die "the phone is locked. Run: adb shell wm dismiss-keyguard"
+    [ "$awake" = true ] || die "the screen is asleep. Run scripts/lsctl wake."
+    [ "$unlocked" = true ] || die "the phone is locked. Run scripts/lsctl wake."
     ;;
 install)
     need_phone
@@ -232,6 +261,49 @@ back)
     need_phone
     adb shell input keyevent KEYCODE_BACK
     echo '{"back":true}'
+    ;;
+wake)
+    need_phone
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell wm dismiss-keyguard
+    unlocked=true
+    adb shell dumpsys window | grep -q 'isKeyguardShowing=false' || unlocked=false
+    printf '{"awake":true,"unlocked":%s}\n' "$unlocked"
+    [ "$unlocked" = true ] || die "the phone is still locked. Unlock it by hand."
+    ;;
+swipe)
+    [ $# -ge 4 ] || die "swipe needs four coordinates. Run scripts/lsctl swipe --help."
+    ms=${5:-300}
+    case "$1$2$3$4$ms" in *[!0-9]*) die "swipe takes whole numbers, got '$*'. Run scripts/lsctl swipe --help." ;; esac
+    need_phone
+    adb shell input swipe "$1" "$2" "$3" "$4" "$ms"
+    printf '{"swiped":[%s,%s,%s,%s],"ms":%s}\n' "$1" "$2" "$3" "$4" "$ms"
+    ;;
+wait)
+    [ -n "${1:-}" ] || die "wait needs the text to match. Run scripts/lsctl wait --help."
+    want=$1; shift
+    gone=false; timeout=15
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --gone) gone=true ;;
+        --timeout) shift; timeout=${1:-} ;;
+        *) die "unknown option '$1'. Run scripts/lsctl wait --help." ;;
+        esac
+        shift
+    done
+    case "$timeout" in ""|*[!0-9]*) die "--timeout takes whole seconds, got '$timeout'." ;; esac
+    start=$(date +%s)
+    while :; do
+        seen=false
+        ui_xml | parse_nodes tap "$want" > /dev/null 2>&1 && seen=true
+        [ "$seen" != "$gone" ] && break
+        waited=$(( $(date +%s) - start ))
+        if [ "$waited" -ge "$timeout" ]; then
+            [ "$gone" = true ] && die "'$want' was still on screen after $timeout seconds. Run scripts/lsctl dump."
+            die "'$want' did not appear within $timeout seconds. Run scripts/lsctl dump to see what is on screen."
+        fi
+    done
+    printf '{"waited":%s,"gone":%s,"seconds":%s}\n' "$(jstr "$want")" "$gone" "$(( $(date +%s) - start ))"
     ;;
 screenshot)
     [ -n "${1:-}" ] || die "screenshot needs a file path. Run scripts/lsctl screenshot --help."
