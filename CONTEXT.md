@@ -206,6 +206,8 @@ download icon. It stays until the person removes it and plays with no network (A
 stored in the prefetch cache with a pinned flag, so playback finds it the way it finds a rolling
 copy, but it is outside the [[Rolling cache]]'s budget: eviction, the cache size limit and "Clear
 audio cache" all leave it alone. A track is *not downloaded*, *downloading* or *downloaded*.
+An album or an artist is downloaded by the same swipe, one track at a time: it has *none*, *some*
+or *all* of its tracks downloaded, or is *downloading*.
 
 ## Standing constraint (lifted)
 

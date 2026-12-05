@@ -6,9 +6,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
 
@@ -50,6 +52,17 @@ class TrackCache(
         asked.associateWith { PinState.Downloading } + pinned.associateWith { PinState.Downloaded }
     }
 
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * Every pinned track by title, read from the index alone, so it works with no network. A
+     * track pinned before the index stored tracks (ADR-0007) is left out until it is pinned again.
+     */
+    val pinnedTracks: Flow<List<Track>> = dao.pinnedTracks().map { rows ->
+        rows.mapNotNull { runCatching { json.decodeFromString(Track.serializer(), it) }.getOrNull() }
+            .sortedBy { it.title.lowercase() }
+    }
+
     init {
         dir.mkdirs()
     }
@@ -81,16 +94,16 @@ class TrackCache(
     }
 
     /**
-     * Keep [trackId] until [unpin]: download it unless a copy is already cached, then mark it.
+     * Keep [track] until [unpin]: download it unless a copy is already cached, then mark it.
      * Throws what the download threw, and then the track is as it was before the call.
      */
-    suspend fun pin(trackId: String) = withContext(Dispatchers.IO) {
-        pinAsked.update { it + trackId }
+    suspend fun pin(track: Track) = withContext(Dispatchers.IO) {
+        pinAsked.update { it + track.id }
         try {
-            if (localPath(trackId) == null) download(trackId, pinned = true)
-            dao.pin(trackId)
+            if (localPath(track.id) == null) download(track.id, pinned = true)
+            dao.pin(track.id, json.encodeToString(Track.serializer(), track))
         } catch (e: Throwable) {
-            pinAsked.update { it - trackId }
+            pinAsked.update { it - track.id }
             throw e
         }
     }

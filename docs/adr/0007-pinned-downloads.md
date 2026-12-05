@@ -35,6 +35,7 @@ promise that an album is there before a flight. CONTEXT.md named the missing pie
   The row shows "Download failed" for three seconds.
 - **A pin runs in the app scope**, so it continues when the person leaves the screen. It does not
   continue when the tool's process ends: that pin is lost and the track reads as not downloaded.
+  Since slice 2 a pin waits its turn in the queue, and reads as downloading while it waits.
 - **Three row states, one enum**: `PinState.NotDownloaded`, `Downloading`, `Downloaded`.
   `Downloaded` comes from the index (a Room `Flow`), `Downloading` from the pins in flight.
   Failure is not a state: it is the step from `Downloading` back to `NotDownloaded`.
@@ -42,9 +43,55 @@ promise that an album is there before a flight. CONTEXT.md named the missing pie
   `ALTER TABLE cached_track ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`. The project has no
   destructive fallback, and tracks cached before the update must survive it.
 
+## Albums and artists
+
+A swipe on an album row or an artist row downloads every track under it, and removes them.
+
+- **One queue, one track at a time.** `Downloads` takes every request (a track, an album, an
+  artist) and runs them in the order they were made, behind one lock. Forty tracks are forty
+  downloads in a row, not forty at once. A second request for an album or artist that is queued or
+  running does nothing.
+- **The track list comes from the Library when the request runs.** An album is its track list. An
+  artist is the track lists of the albums the server lists for it. Both are fetched network first,
+  so a request made offline downloads nothing.
+- **A track that fails does not stop the rest.** The row then ends with no mark, which reads as
+  "not all downloaded", and the tracks that failed read as not downloaded in the album. A second
+  swipe downloads only what is missing. The row does not say "Download failed": the state of a
+  group comes from two sources that do not change at the same instant, so a failure cannot be
+  told from a success by watching the row.
+- **The state of a group is a closed type**, `GroupPinState`: `None`, `Some`, `All`,
+  `Downloading`. At rest `All` shows the check mark, `Downloading` shows the ellipsis, and `None`
+  and `Some` show nothing. The swipe offers the download arrow on `None` and `Some`, the check
+  mark on `All`, and the close icon on `Some` and `All`. The close icon removes every downloaded
+  track under the row. `Some` gets it so that a part of an album can be removed from the album row.
+- **The state costs no network call per row.** Each pinned row stores its track as JSON (below),
+  and the track names its album. An album is `All` when the pinned tracks that name it are as
+  many as the `songCount` the album row already carries. An artist is `All` when every album of
+  it is. The Artists screen reads the albums of every artist from the Library's one cached album
+  list, which it refreshes once when it opens. Until that list has been fetched once, an artist
+  row shows nothing at rest and its swipe offers the download arrow. An album row needs no fetch.
+  The alternative was an album id column, an artist id column and a stored total for each artist.
+  A stored total keeps saying "all" after the server gains an album. Rejected.
+- **`Downloading` is the request, not its tracks.** An artist row shows the ellipsis while its
+  request is queued or running. The album rows under it show nothing until their tracks are there.
+- **Each pinned row stores its track.** `CacheDatabase` goes from version 2 to 3 with
+  `ALTER TABLE cached_track ADD COLUMN track TEXT`. `TrackCache.pinnedTracks` lists the pinned
+  tracks by title from the index alone, for a list of downloads that works offline. A track pinned
+  in slice 1 has no stored track: it plays and shows its check mark, but it is left out of
+  `pinnedTracks` and of the album count until it is pinned again, which downloads nothing. A swipe
+  on its album does that.
+- **Requests do not survive the end of the process.** A request is the track list still to fetch,
+  held in memory. Keeping it in the index needs a "requested" row with no file, and `localPath`,
+  prefetch and eviction would each have to learn to skip it. Left out. What was downloaded before
+  the process ended stays, and the row reads `Some`.
+- **Search results are not covered.** Album rows and artist rows in Search open as before and do
+  not swipe.
+
 ## The gesture
 
-- A swipe to the right of 32 dp on a track row opens it. A swipe to the left closes it. The row
+The gesture is one composable, `SwipeRow`, for track rows, album rows and artist rows.
+
+- A swipe to the right of 32 dp on a row opens it. A swipe to the left closes it. The row
   does not follow the finger and nothing animates: it is open or closed.
 - An open row shows its actions at its start, and the title moves right to make room. There is
   no divider. The + (Play Next) stays where it was and works.
@@ -65,13 +112,11 @@ promise that an album is there before a flight. CONTEXT.md named the missing pie
 
 1. **Storage, pin, unpin, and the swipe on track rows** (album tracks, playlist tracks, Songs,
    Search results). One `TrackRow` serves all four. This slice.
-2. **Album rows and artist rows.** A swipe pins every track under the row. This needs the track
-   list of an album or an artist from the Library, a queue that downloads one track at a time (a
-   pin today starts at once, so forty pins would start forty downloads), a row state for "some of
-   these are downloaded", and progress. Pins that should survive the end of the process belong
-   here too: record the request in the index before the bytes arrive.
+2. **Album rows and artist rows.** A swipe pins every track under the row, one at a time. See
+   "Albums and artists". Done.
 3. **What is left.** A Settings line for the size of pinned downloads, a button that removes all
-   of them, and a list of what is downloaded.
+   of them, a list of what is downloaded, progress, cancelling, requests that survive the end of
+   the process, and the swipe in Search results.
 
 ## Considered and left out
 

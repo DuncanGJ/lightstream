@@ -5,7 +5,12 @@ import com.thelightphone.music.cache.CacheDatabase
 import com.thelightphone.music.cache.MetadataDatabase
 import com.thelightphone.music.cache.PinState
 import com.thelightphone.music.cache.TrackCache
+import com.thelightphone.music.downloads.Downloads
+import com.thelightphone.music.downloads.GroupPins
 import com.thelightphone.music.library.LibraryRepository
+import com.thelightphone.music.model.Album
+import com.thelightphone.music.model.Artist
+import com.thelightphone.music.model.Track
 import com.thelightphone.music.playback.Player
 import com.thelightphone.music.server.MusicServer
 import com.thelightphone.music.server.ServerCredentials
@@ -38,6 +43,7 @@ class Session(
     val library: LibraryRepository,
     val player: Player,
     val trackCache: TrackCache,
+    val downloads: Downloads,
     val art: AlbumArt,
 )
 
@@ -85,16 +91,32 @@ object MusicApp {
     /** Pinned downloads (ADR-0007) by track id. A track that is absent is not downloaded. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val pinStates: StateFlow<Map<String, PinState>> =
-        session.flatMapLatest { it?.trackCache?.pinStates ?: flowOf(emptyMap()) }
+        session.flatMapLatest { it?.downloads?.pinStates ?: flowOf(emptyMap()) }
             .stateIn(appScope, SharingStarted.Eagerly, emptyMap())
 
-    /**
-     * Runs in the app scope, so the download outlives the screen that asked for it. A failed
-     * download leaves the track not downloaded, which is what its row then shows.
-     */
-    fun pin(trackId: String) {
-        val cache = session.value?.trackCache ?: return
-        appScope.launch { runCatching { cache.pin(trackId) } }
+    /** What every album row and artist row reads its download state from. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val groupPins: StateFlow<GroupPins> =
+        session.flatMapLatest { it?.downloads?.groupPins ?: flowOf(GroupPins()) }
+            .stateIn(appScope, SharingStarted.Eagerly, GroupPins())
+
+    /** Every pinned track by title, with no network. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val pinnedTracks: StateFlow<List<Track>> =
+        session.flatMapLatest { it?.trackCache?.pinnedTracks ?: flowOf(emptyList()) }
+            .stateIn(appScope, SharingStarted.Eagerly, emptyList())
+
+    // Downloads run in the app scope, so they outlive the screen that asked for them. A failed
+    // download leaves the track not downloaded, which is what its row then shows.
+    fun pin(track: Track) { session.value?.downloads?.pin(track) }
+
+    fun pinAlbum(album: Album) { session.value?.downloads?.pinAlbum(album) }
+
+    fun pinArtist(artist: Artist) { session.value?.downloads?.pinArtist(artist) }
+
+    fun unpinAlbums(albums: List<Album>) {
+        val downloads = session.value?.downloads ?: return
+        appScope.launch { downloads.unpinAlbums(albums) }
     }
 
     fun unpin(trackId: String) {
@@ -108,7 +130,7 @@ object MusicApp {
             scope = appScope,
             http = HttpClient(OkHttp),
             db = context.buildDatabase(CacheDatabase::class.java, "trackcache.db") {
-                addMigrations(CacheDatabase.MIGRATION_1_2)
+                addMigrations(CacheDatabase.MIGRATION_1_2, CacheDatabase.MIGRATION_2_3)
             },
             metadataDb = context.buildDatabase(MetadataDatabase::class.java, "metadata.db"),
             cacheDir = File(context.filesDir, "trackcache"),

@@ -2,11 +2,7 @@ package com.thelightphone.music.cache
 
 import com.thelightphone.music.model.Track
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -27,25 +23,6 @@ private fun track(id: String) = Track(
     trackNumber = null,
     durationSec = null,
 )
-
-/** In-memory stand-in for the Room DAO (our own port interface — the one boundary we fake). */
-private class FakeCacheDao : CacheDao {
-    private val rows = MutableStateFlow(emptyMap<String, CachedTrackEntity>())
-    private fun rolling() = rows.value.values.filterNot { it.pinned }
-    private fun change(id: String, f: (CachedTrackEntity) -> CachedTrackEntity) =
-        rows.update { all -> all[id]?.let { all + (id to f(it)) } ?: all }
-
-    override suspend fun get(id: String): CachedTrackEntity? = rows.value[id]
-    override suspend fun insertIfAbsent(entity: CachedTrackEntity) = rows.update { mapOf(entity.trackId to entity) + it }
-    override suspend fun pin(id: String) = change(id) { it.copy(pinned = true) }
-    override fun pinnedIds(): Flow<List<String>> = rows.map { all -> all.values.filter { it.pinned }.map { it.trackId } }
-    override suspend fun touch(id: String, t: Long) = change(id) { it.copy(lastAccessedAt = t) }
-    override suspend fun rollingBytes(): Long? = rolling().takeIf { it.isNotEmpty() }?.sumOf { it.bytes }
-    override suspend fun rollingLruOrder(): List<CachedTrackEntity> = rolling().sortedBy { it.lastAccessedAt }
-    override suspend fun deleteById(id: String) = rows.update { it - id }
-    override suspend fun rollingCount(): Int = rolling().size
-    override suspend fun clearRolling() = rows.update { all -> all.filterValues { it.pinned } }
-}
 
 private const val BODY = "12345678" // 8 bytes per "track"
 
@@ -132,7 +109,7 @@ class TrackCacheTest {
     fun `a pinned track plays from disk with the network off`() = runBlocking<Unit> {
         val f = Fixture()
 
-        f.cache.pin("t1")
+        f.cache.pin(track("t1"))
         f.server.offline = true
 
         val path = assertNotNull(f.cache.localPath("t1"))
@@ -145,7 +122,7 @@ class TrackCacheTest {
         val f = Fixture()
         f.cache.prefetch(listOf(track("t1")))
 
-        f.cache.pin("t1")
+        f.cache.pin(track("t1"))
 
         assertEquals(1, f.server.requested.size)
         assertEquals(PinState.Downloaded, f.cache.pinStates.first()["t1"])
@@ -155,7 +132,7 @@ class TrackCacheTest {
     fun `eviction never removes a pinned track and its bytes are outside the budget`() = runBlocking<Unit> {
         val f = Fixture(budgetBytes = 2L * BODY.length) // room for two rolling tracks
 
-        f.cache.pin("p1") // the oldest entry of all
+        f.cache.pin(track("p1")) // the oldest entry of all
         f.cache.prefetch(listOf(track("t1"), track("t2"), track("t3")))
 
         assertNotNull(f.cache.localPath("p1"), "a pinned track must survive eviction")
@@ -167,7 +144,7 @@ class TrackCacheTest {
     @Test
     fun `usage and clear leave pinned tracks out`() = runBlocking<Unit> {
         val f = Fixture()
-        f.cache.pin("p1")
+        f.cache.pin(track("p1"))
         f.cache.prefetch(listOf(track("t1")))
 
         assertEquals(CacheUsage(bytes = BODY.length.toLong(), tracks = 1), f.cache.usage())
@@ -181,7 +158,7 @@ class TrackCacheTest {
     @Test
     fun `unpin deletes the copy`() = runBlocking<Unit> {
         val f = Fixture()
-        f.cache.pin("t1")
+        f.cache.pin(track("t1"))
         val path = assertNotNull(f.cache.localPath("t1"))
 
         f.cache.unpin("t1")
@@ -196,7 +173,7 @@ class TrackCacheTest {
         val f = Fixture()
         f.server.offline = true
 
-        assertFailsWith<IOException> { f.cache.pin("t1") }
+        assertFailsWith<IOException> { f.cache.pin(track("t1")) }
 
         assertNull(f.cache.localPath("t1"))
         assertEquals(emptyMap(), f.cache.pinStates.first())
@@ -213,11 +190,22 @@ class TrackCacheTest {
             dir = createTempDirectory("trackcache-test").toFile(),
         )
 
-        val pin = launch { cache.pin("t1") }
+        val pin = launch { cache.pin(track("t1")) }
         assertEquals(PinState.Downloading, cache.pinStates.first { it.isNotEmpty() }["t1"])
 
         gate.complete(Unit)
         pin.join()
         assertEquals(PinState.Downloaded, cache.pinStates.first()["t1"])
+    }
+
+    @Test
+    fun `pinned tracks are listed by title with the network off`() = runBlocking<Unit> {
+        val f = Fixture()
+        f.cache.pin(track("t2"))
+        f.cache.pin(track("t1"))
+        f.cache.prefetch(listOf(track("rolling")))
+        f.server.offline = true
+
+        assertEquals(listOf(track("t1"), track("t2")), f.cache.pinnedTracks.first())
     }
 }

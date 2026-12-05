@@ -2,9 +2,11 @@ package com.thelightphone.music.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.thelightphone.music.app.MusicApp
 import com.thelightphone.music.cache.PinState
+import com.thelightphone.music.downloads.GroupPinState
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.playback.showsPause
 import com.thelightphone.sdk.SimpleLightScreen
@@ -63,7 +66,7 @@ fun MusicScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors by LightThemeController.colors.collectAsState()
-    DisposableEffect(Unit) { onDispose { openTrackId = null } }
+    DisposableEffect(Unit) { onDispose { openRowKey = null } }
     LightTheme(colors = colors) {
         Column(
             modifier = Modifier
@@ -130,21 +133,89 @@ fun MenuRow(label: String, onClick: () -> Unit) {
 }
 
 /**
- * The track row whose download actions are showing (ADR-0007). One id, so one row at a time.
+ * The row whose download actions are showing (ADR-0007). One key, so one row at a time.
  * [MusicScaffold] clears it when its screen leaves, so no row is still open on the way back.
  */
-private var openTrackId by mutableStateOf<String?>(null)
+private var openRowKey by mutableStateOf<String?>(null)
 
 private val SWIPE_DISTANCE = 32.dp
 private const val PIN_FAILED_MS = 3000L
 
 /**
- * One track in a list: tap the title to play, tap the + to play next. A swipe right opens the
- * row's download actions (ADR-0007) at its start, and the title moves right to make room, so
- * nothing is drawn between them. A swipe left or a tap on the title closes the row; that tap does
- * not play. A row that is downloading does not open. At rest the row shows its [pinState] before
- * the +.
+ * A list row that can be downloaded (ADR-0007): a track, an album or an artist. A swipe right
+ * opens its download actions at its start, and [label] moves right to make room, so nothing is
+ * drawn between them. A swipe left or a tap on [label] closes the row; that tap does not call
+ * [onClick]. A row that is downloading does not open. At rest the row shows its [state] after
+ * [label]. [key] names the row among every row of the screen.
  */
+@Composable
+fun SwipeRow(
+    key: String,
+    state: GroupPinState,
+    onPin: () -> Unit,
+    onUnpin: () -> Unit,
+    onClick: () -> Unit,
+    trailing: @Composable RowScope.() -> Unit = {},
+    label: @Composable () -> Unit,
+) {
+    val open = openRowKey == key
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(key, state) {
+                var dragged = 0f
+                detectHorizontalDragGestures(onDragStart = { dragged = 0f }) { _, delta ->
+                    dragged += delta
+                    if (dragged > SWIPE_DISTANCE.toPx() && state != GroupPinState.Downloading) openRowKey = key
+                    if (dragged < -SWIPE_DISTANCE.toPx() && openRowKey == key) openRowKey = null
+                }
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (open && (state == GroupPinState.None || state == GroupPinState.Some)) {
+            LightIcon(
+                icon = LightIcons.DOWNLOAD_ARROW,
+                contentDescription = "download",
+                modifier = Modifier
+                    .padding(end = 16.dp)
+                    .lightClickable {
+                        onPin()
+                        openRowKey = null
+                    },
+            )
+        }
+        if (open && state == GroupPinState.All) CheckMark(Modifier.padding(end = 16.dp))
+        if (open && (state == GroupPinState.All || state == GroupPinState.Some)) {
+            LightIcon(
+                icon = LightIcons.CLOSE,
+                contentDescription = "remove download",
+                modifier = Modifier
+                    .padding(end = 16.dp)
+                    .lightClickable {
+                        onUnpin()
+                        openRowKey = null
+                    },
+            )
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .lightClickable(onClick = { if (open) openRowKey = null else onClick() })
+                .padding(vertical = 12.dp),
+        ) { label() }
+        if (!open && state == GroupPinState.All) CheckMark(Modifier.padding(start = 16.dp))
+        if (!open && state == GroupPinState.Downloading) {
+            LightIcon(
+                icon = LightIcons.ELLIPSES,
+                contentDescription = "downloading",
+                modifier = Modifier.padding(start = 16.dp),
+            )
+        }
+        trailing()
+    }
+}
+
+/** One track in a list: tap the title to play, tap the + to play next, swipe to download. */
 @Composable
 fun TrackRow(
     track: Track,
@@ -153,10 +224,9 @@ fun TrackRow(
     // Default-arg wiring: the one place this leaf touches the app object, overridable by callers.
     flashMs: Long = MusicApp.queuedFlashMs.collectAsState().value,
     pinState: PinState = MusicApp.pinStates.collectAsState().value[track.id] ?: PinState.NotDownloaded,
-    onPin: () -> Unit = { MusicApp.pin(track.id) },
+    onPin: () -> Unit = { MusicApp.pin(track) },
     onUnpin: () -> Unit = { MusicApp.unpin(track.id) },
 ) {
-    val open = openTrackId == track.id
     // A step from downloading back to not downloaded is a download that failed.
     var lastPinState by remember(track.id) { mutableStateOf(pinState) }
     var pinFailed by remember(track.id) { mutableStateOf(false) }
@@ -179,72 +249,35 @@ fun TrackRow(
             queuedFlash = false
         }
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pointerInput(track.id, pinState) {
-                var dragged = 0f
-                detectHorizontalDragGestures(onDragStart = { dragged = 0f }) { _, delta ->
-                    dragged += delta
-                    if (dragged > SWIPE_DISTANCE.toPx() && pinState != PinState.Downloading) openTrackId = track.id
-                    if (dragged < -SWIPE_DISTANCE.toPx() && openTrackId == track.id) openTrackId = null
-                }
-            }
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    SwipeRow(
+        key = "track/${track.id}",
+        state = when (pinState) {
+            PinState.NotDownloaded -> GroupPinState.None
+            PinState.Downloading -> GroupPinState.Downloading
+            PinState.Downloaded -> GroupPinState.All
+        },
+        onPin = onPin,
+        onUnpin = onUnpin,
+        onClick = onPlay,
+        trailing = {
+            LightIcon(
+                icon = if (queuedFlash) LightIcons.CAMERA_RECORDING else LightIcons.ADD,
+                contentDescription = if (queuedFlash) "queued" else "play next",
+                modifier = Modifier
+                    .padding(start = 16.dp)
+                    .lightClickable {
+                        onQueue()
+                        queuedFlash = true
+                    },
+            )
+        },
     ) {
-        if (open && pinState == PinState.NotDownloaded) {
-            LightIcon(
-                icon = LightIcons.DOWNLOAD_ARROW,
-                contentDescription = "download",
-                modifier = Modifier
-                    .padding(end = 16.dp)
-                    .lightClickable {
-                        onPin()
-                        openTrackId = null
-                    },
-            )
-        }
-        if (open && pinState == PinState.Downloaded) {
-            CheckMark(Modifier.padding(end = 16.dp))
-            LightIcon(
-                icon = LightIcons.CLOSE,
-                contentDescription = "remove download",
-                modifier = Modifier
-                    .padding(end = 16.dp)
-                    .lightClickable {
-                        onUnpin()
-                        openTrackId = null
-                    },
-            )
-        }
         LightText(
             text = if (pinFailed) "Download failed" else track.title,
             variant = LightTextVariant.Copy,
             lighten = pinFailed,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .lightClickable(onClick = { if (open) openTrackId = null else onPlay() }),
-        )
-        if (!open && pinState == PinState.Downloaded) CheckMark(Modifier.padding(start = 16.dp))
-        if (!open && pinState == PinState.Downloading) {
-            LightIcon(
-                icon = LightIcons.ELLIPSES,
-                contentDescription = "downloading",
-                modifier = Modifier.padding(start = 16.dp),
-            )
-        }
-        LightIcon(
-            icon = if (queuedFlash) LightIcons.CAMERA_RECORDING else LightIcons.ADD,
-            contentDescription = if (queuedFlash) "queued" else "play next",
-            modifier = Modifier
-                .padding(start = 16.dp)
-                .lightClickable {
-                    onQueue()
-                    queuedFlash = true
-                },
         )
     }
 }

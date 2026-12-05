@@ -89,6 +89,12 @@ class LibraryRepository(
             subsonic.getAlbumTracks(albumId)
         }
 
+    /** The freshest available track list of an album, as [artistAlbumsNow] is for an artist. */
+    suspend fun albumTracksNow(albumId: String): List<Track>? =
+        freshest("album-tracks/$albumId", ListSerializer(Track.serializer())) {
+            subsonic.getAlbumTracks(albumId)
+        }
+
     fun playlists(): Flow<List<Playlist>> =
         cached("playlists", ListSerializer(Playlist.serializer())) { subsonic.getPlaylists() }
 

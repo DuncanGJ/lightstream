@@ -21,6 +21,8 @@ data class CachedTrackEntity(
     val lastAccessedAt: Long,
     /** A pinned download (ADR-0007): eviction and "Clear audio cache" skip it. */
     @ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
+    /** The pinned track as JSON, so it can be listed with no network. Null on a rolling copy. */
+    val track: String? = null,
 )
 
 @Dao
@@ -32,12 +34,16 @@ interface CacheDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(entity: CachedTrackEntity)
 
-    @Query("UPDATE cached_track SET pinned = 1 WHERE trackId = :id")
-    suspend fun pin(id: String)
+    @Query("UPDATE cached_track SET pinned = 1, track = :track WHERE trackId = :id")
+    suspend fun pin(id: String, track: String)
 
     /** Emits again whenever the set of pinned tracks changes. */
     @Query("SELECT trackId FROM cached_track WHERE pinned = 1")
     fun pinnedIds(): Flow<List<String>>
+
+    /** The stored JSON of every pinned track that has one. A track pinned before version 3 has none. */
+    @Query("SELECT track FROM cached_track WHERE pinned = 1 AND track IS NOT NULL")
+    fun pinnedTracks(): Flow<List<String>>
 
     @Query("UPDATE cached_track SET lastAccessedAt = :t WHERE trackId = :id")
     suspend fun touch(id: String, t: Long)
@@ -58,7 +64,7 @@ interface CacheDao {
     suspend fun clearRolling()
 }
 
-@Database(entities = [CachedTrackEntity::class], version = 2, exportSchema = false)
+@Database(entities = [CachedTrackEntity::class], version = 3, exportSchema = false)
 abstract class CacheDatabase : RoomDatabase() {
     abstract fun cacheDao(): CacheDao
 
@@ -67,6 +73,13 @@ abstract class CacheDatabase : RoomDatabase() {
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE cached_track ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** Adds the stored track. Rows from before it keep their copy and have no stored track. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE cached_track ADD COLUMN track TEXT")
             }
         }
     }
