@@ -1,0 +1,83 @@
+---
+name: verify
+description: Drive LightStream, the music tool for the Light Phone III, on a real phone over adb with scripts/lsctl and capture proof that a change works. Use before calling any change to the tool's screens or playback done.
+---
+
+# Verify LightStream on the phone
+
+This is the project verify skill. It lives in `scripts/verify/` because this repository ignores
+`.claude/`. The driver is `scripts/lsctl`, a POSIX `sh` script that needs only `adb`. Every
+subcommand prints JSON on stdout. On failure it prints what went wrong and what to do on stderr
+and exits non-zero. `scripts/lsctl <subcommand> --help` gives the details.
+
+Unit tests (`./gradlew :tool:testDebugUnitTest`) prove the logic. This skill proves the running
+tool.
+
+## Before you start
+
+- Export `ANDROID_SERIAL` in your shell. `adb devices` lists the serials. Never write a serial
+  into a committed file.
+- There is one phone and one installed tool, so two agents cannot drive it at the same time.
+- Never uninstall the tool or clear its data: that deletes the owner's server settings and cache.
+- The Settings screen shows the owner's server address and user name. Do not type or read
+  credentials there, and do not copy its dump, screenshot or logs into a report, a fixture or a
+  commit.
+
+## Doctor
+
+`scripts/lsctl doctor` is read-only. Run it first, and again whenever something looks off. It
+reports the phone state, the installed `versionName` and `versionCode`, and whether the screen is
+awake and unlocked. Its error names the adb command that wakes or unlocks the phone.
+
+## Launch
+
+```sh
+scripts/lsctl install   # only when you changed the code: builds and installs the debug APK
+scripts/lsctl launch    # prints the pid once the process exists
+scripts/lsctl dump      # ready when a node with the text "LightStream" is listed
+```
+
+`install` keeps the tool's data. It fails when the installed build was signed with another key;
+ask the owner instead of uninstalling.
+
+## Drive
+
+```sh
+scripts/lsctl dump          # {"nodes":[{"text":..,"desc":..,"bounds":[l,t,r,b]},..]}
+scripts/lsctl tap Albums    # taps the node whose text or content description matches
+scripts/lsctl back
+```
+
+`tap` prefers a node that equals the text and falls back to the first node that contains it. Run
+`dump` after every `tap` or `back`: the next screen loads from the server, so dump again when the
+list is still empty. `dump` lists only what is on screen; there is no scroll command.
+
+## Screens
+
+Home is titled `LightStream`. With a server configured it lists these rows, each of which opens
+the screen of the same name: `Artists`, `Albums`, `Songs`, `Playlists`, `Search`, `Now Playing`,
+`Settings`. Without a server it shows only `Settings`. `back` returns to Home.
+
+## Evidence
+
+A proof shows the action and the state it produced, on the real user path:
+
+```sh
+scripts/lsctl screenshot local/verify/albums.png   # a PNG on this computer
+scripts/lsctl logs                                 # last 200 logcat lines of the tool's process
+```
+
+Keep the `dump` output from before and after the action beside the screenshot. Save evidence in
+an ignored folder, never in git.
+
+## Cleanup
+
+`scripts/lsctl cleanup` force-stops the tool and removes `/sdcard/lsctl-dump.xml` from the phone.
+It keeps the tool's data and every screenshot. It is safe to run twice.
+
+No subcommand is destructive, so none has `--dry-run`.
+
+## Self-check
+
+`scripts/test-lsctl.sh` checks the help texts, the unknown-subcommand error and the dump parser
+without a phone. Run it after every change to `scripts/lsctl`.

@@ -1,0 +1,260 @@
+#!/bin/sh
+# Drives LightStream on a Light Phone III over adb. Run: scripts/lsctl --help
+set -eu
+
+PKG=io.github.duncangj.lightstream
+APK=tool/build/outputs/apk/debug/tool-debug.apk
+PHONE_DUMP=/sdcard/lsctl-dump.xml
+root=$(cd "$(dirname "$0")/.." && pwd)
+
+die() { echo "lsctl: $*" >&2; exit 1; }
+
+usage() {
+    case "${1:-}" in
+    "") cat <<'EOF'
+Usage: scripts/lsctl <subcommand> [args]
+
+Drives LightStream on the phone named by ANDROID_SERIAL. Every subcommand prints JSON on stdout.
+On failure it prints a message on stderr and exits non-zero.
+
+  doctor             Check adb, the phone, the installed tool and the screen.
+  install            Build the debug APK and install it over the current one.
+  launch             Open the tool.
+  dump               List the visible text nodes with their bounds.
+  tap <text>         Tap the node whose text or content description matches.
+  back               Press the back key.
+  screenshot <path>  Save a PNG of the screen.
+  logs               Print recent logcat lines of the tool's process.
+  cleanup            Stop the tool and remove the dump file from the phone.
+
+Run scripts/lsctl <subcommand> --help for details.
+EOF
+    ;;
+    doctor) cat <<'EOF'
+Usage: scripts/lsctl doctor
+
+Read-only. Reports whether this phone is worth driving:
+  {"serial":..,"state":"device","installed":true,"versionName":..,"versionCode":..,
+   "running":true,"awake":true,"unlocked":true,"ok":true}
+Exits non-zero when adb is missing, ANDROID_SERIAL is unset, the phone is not attached, the tool
+is not installed, or the screen is asleep or locked. "running" does not affect "ok".
+EOF
+    ;;
+    install) cat <<'EOF'
+Usage: scripts/lsctl install
+
+Runs ./gradlew :tool:assembleDebug and adb install -r of the debug APK. The tool's data on the
+phone is kept. Gradle output goes to stderr. Prints {"installed":<apk>,"versionName":..,"versionCode":..}.
+EOF
+    ;;
+    launch) cat <<'EOF'
+Usage: scripts/lsctl launch
+
+Opens the tool from its launcher entry and waits for its process. Prints {"launched":true,"pid":..}.
+EOF
+    ;;
+    dump) cat <<'EOF'
+Usage: scripts/lsctl dump
+
+Prints the nodes on screen that have a text or a content description:
+  {"nodes":[{"text":..,"desc":..,"bounds":[left,top,right,bottom]},..]}
+Set LSCTL_DUMP_XML to a saved uiautomator XML file to parse that file instead of the phone.
+The Settings screen shows the server address and the user name; do not copy its dump anywhere.
+EOF
+    ;;
+    tap) cat <<'EOF'
+Usage: scripts/lsctl tap <text>
+
+Taps the centre of the first node whose text or content description equals <text>. When none is
+equal, it taps the first node that contains <text>. Prints {"tapped":<matched text>,"x":..,"y":..}.
+Exits non-zero when nothing matches; run dump to see what is on screen.
+EOF
+    ;;
+    back) cat <<'EOF'
+Usage: scripts/lsctl back
+
+Presses the back key. Prints {"back":true}.
+EOF
+    ;;
+    screenshot) cat <<'EOF'
+Usage: scripts/lsctl screenshot <path>
+
+Saves a PNG of the screen to <path> on this computer. Prints {"screenshot":<path>,"bytes":..}.
+EOF
+    ;;
+    logs) cat <<'EOF'
+Usage: scripts/lsctl logs
+
+Prints the last 200 logcat lines of the tool's process: {"pid":..,"lines":[..]}.
+Exits non-zero when the tool is not running; run launch first.
+EOF
+    ;;
+    cleanup) cat <<'EOF'
+Usage: scripts/lsctl cleanup
+
+Force-stops the tool and removes the dump file from the phone. Tool data and screenshots are kept.
+Safe to run twice. Prints {"stopped":true,"removed":<phone path>}.
+EOF
+    ;;
+    *) die "unknown subcommand '$1'. Run scripts/lsctl --help for the list." ;;
+    esac
+}
+
+# Shared by every awk program below. It walks the string one character at a time because
+# backslash handling in gsub replacements differs between awk implementations.
+AWK_JSTR='
+function jstr(s,   i, c, o) {
+    o = ""
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "\"") o = o "\\\""
+        else if (c == "\\") o = o "\\\\"
+        else if (c == "\n") o = o "\\n"
+        else if (c == "\t") o = o "\\t"
+        else if (c >= " ") o = o c
+    }
+    return "\"" o "\""
+}'
+
+jstr() { S=$1 awk "$AWK_JSTR"' BEGIN { printf "%s", jstr(ENVIRON["S"]) }'; }
+
+need_phone() {
+    command -v adb > /dev/null || die "adb is not on PATH. Install Android platform-tools."
+    [ -n "${ANDROID_SERIAL:-}" ] || die "ANDROID_SERIAL is not set. Run 'adb devices' and export the phone's serial."
+    state=$(adb get-state 2> /dev/null) || state=absent
+    [ "$state" = device ] || die "phone $ANDROID_SERIAL is '$state'. Connect it by USB and accept the debugging prompt."
+}
+
+pid_of() { adb shell pidof "$PKG" 2> /dev/null | tr -d '\r' || true; }
+
+version_field() { adb shell dumpsys package "$PKG" | tr -d '\r' | sed -n "s/.*$1=\([^ ]*\).*/\1/p" | head -n 1; }
+
+ui_xml() {
+    if [ -n "${LSCTL_DUMP_XML:-}" ]; then
+        cat "$LSCTL_DUMP_XML" || die "cannot read LSCTL_DUMP_XML=$LSCTL_DUMP_XML."
+        return
+    fi
+    need_phone
+    adb shell uiautomator dump "$PHONE_DUMP" > /dev/null 2>&1 \
+        || die "uiautomator could not dump the screen. Wake and unlock the phone (see doctor), then retry."
+    adb exec-out cat "$PHONE_DUMP"
+}
+
+# MODE=json prints every node. MODE=tap prints "x y <json text>" for the node matching WANT.
+parse_nodes() {
+    MODE=$1 WANT=${2:-} awk "$AWK_JSTR"'
+    function attr(n,   s) {
+        if (!match($0, " " n "=\"[^\"]*\"")) return ""
+        s = substr($0, RSTART + length(n) + 3, RLENGTH - length(n) - 4)
+        gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s); gsub(/&quot;/, "\"", s)
+        gsub(/&apos;/, "\047", s); gsub(/&#10;/, "\n", s); gsub(/&amp;/, "\\&", s)
+        return s
+    }
+    BEGIN { RS = ">"; mode = ENVIRON["MODE"]; want = ENVIRON["WANT"]; sep = ""
+            if (mode == "json") printf "{\"nodes\":[" }
+    {
+        t = attr("text"); d = attr("content-desc"); b = attr("bounds")
+        if ((t == "" && d == "") || b == "") next
+        gsub(/[^0-9]+/, " ", b); split(b, p, " ")
+        if (mode == "json") {
+            printf "%s{\"text\":%s,\"desc\":%s,\"bounds\":[%d,%d,%d,%d]}", sep, jstr(t), jstr(d), p[1], p[2], p[3], p[4]
+            sep = ","
+            next
+        }
+        exact = (t == want || d == want)
+        if (exact || (hit == "" && (index(t, want) || index(d, want))))
+            hit = int((p[1] + p[3]) / 2) " " int((p[2] + p[4]) / 2) " " jstr(t == "" ? d : t)
+        if (exact) exit
+    }
+    END { if (mode == "json") print "]}"; else if (hit != "") print hit; else exit 1 }'
+}
+
+cmd=${1:-}
+[ -n "$cmd" ] || { usage >&2; exit 1; }
+shift
+case "$cmd" in -h | --help | help) usage; exit 0 ;; esac
+case "${1:-}" in -h | --help) usage "$cmd"; exit 0 ;; esac
+
+case "$cmd" in
+doctor)
+    need_phone
+    name=$(version_field versionName)
+    code=$(version_field versionCode)
+    installed=true; awake=true; unlocked=true; running=true
+    [ -n "$name" ] || installed=false
+    [ -n "$(pid_of)" ] || running=false
+    adb shell dumpsys power | grep -q 'mWakefulness=Awake' || awake=false
+    adb shell dumpsys window | grep -q 'isKeyguardShowing=false' || unlocked=false
+    ok=false
+    [ "$installed$awake$unlocked" = truetruetrue ] && ok=true
+    printf '{"serial":%s,"state":"device","installed":%s,"versionName":%s,"versionCode":%s,"running":%s,"awake":%s,"unlocked":%s,"ok":%s}\n' \
+        "$(jstr "$ANDROID_SERIAL")" "$installed" "$(jstr "$name")" "${code:-null}" "$running" "$awake" "$unlocked" "$ok"
+    [ "$installed" = true ] || die "$PKG is not installed. Run scripts/lsctl install."
+    [ "$awake" = true ] || die "the screen is asleep. Run: adb shell input keyevent KEYCODE_WAKEUP"
+    [ "$unlocked" = true ] || die "the phone is locked. Run: adb shell wm dismiss-keyguard"
+    ;;
+install)
+    need_phone
+    (cd "$root" && ./gradlew :tool:assembleDebug) >&2 || die "the debug build failed. Read the Gradle output above."
+    adb install -r "$root/$APK" >&2 \
+        || die "adb install failed. A build signed with another key cannot be replaced; do not uninstall without asking the owner, because that deletes the tool's data."
+    printf '{"installed":%s,"versionName":%s,"versionCode":%s}\n' \
+        "$(jstr "$APK")" "$(jstr "$(version_field versionName)")" "$(version_field versionCode)"
+    ;;
+launch)
+    need_phone
+    adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1 \
+        || die "could not start $PKG. Run scripts/lsctl doctor."
+    pid=
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        pid=$(pid_of)
+        [ -n "$pid" ] && break
+        sleep 0.5
+    done
+    [ -n "$pid" ] || die "$PKG did not start within 5 seconds. Run scripts/lsctl doctor."
+    printf '{"launched":true,"pid":%s}\n' "$pid"
+    ;;
+dump)
+    xml=$(ui_xml)
+    printf '%s' "$xml" | parse_nodes json
+    ;;
+tap)
+    [ -n "${1:-}" ] || die "tap needs the text to match. Run scripts/lsctl tap --help."
+    need_phone
+    xml=$(ui_xml)
+    hit=$(printf '%s' "$xml" | parse_nodes tap "$1") \
+        || die "no visible node matches '$1'. Run scripts/lsctl dump to see what is on screen."
+    x=${hit%% *}; rest=${hit#* }; y=${rest%% *}
+    adb shell input tap "$x" "$y"
+    printf '{"tapped":%s,"x":%s,"y":%s}\n' "${rest#* }" "$x" "$y"
+    ;;
+back)
+    need_phone
+    adb shell input keyevent KEYCODE_BACK
+    echo '{"back":true}'
+    ;;
+screenshot)
+    [ -n "${1:-}" ] || die "screenshot needs a file path. Run scripts/lsctl screenshot --help."
+    need_phone
+    adb exec-out screencap -p > "$1" || die "could not write $1. Check that its folder exists."
+    bytes=$(wc -c < "$1" | tr -d ' ')
+    [ "$bytes" -gt 0 ] || die "the phone returned an empty screenshot. Run scripts/lsctl doctor."
+    printf '{"screenshot":%s,"bytes":%s}\n' "$(jstr "$1")" "$bytes"
+    ;;
+logs)
+    need_phone
+    pid=$(pid_of)
+    [ -n "$pid" ] || die "$PKG is not running, so it has no logs to select. Run scripts/lsctl launch."
+    adb logcat -d -t 200 --pid="$pid" | tr -d '\r' | PID=$pid awk "$AWK_JSTR"'
+        BEGIN { printf "{\"pid\":%s,\"lines\":[", ENVIRON["PID"] }
+        { printf "%s%s", sep, jstr($0); sep = "," }
+        END { print "]}" }'
+    ;;
+cleanup)
+    need_phone
+    adb shell am force-stop "$PKG"
+    adb shell rm -f "$PHONE_DUMP"
+    printf '{"stopped":true,"removed":%s}\n' "$(jstr "$PHONE_DUMP")"
+    ;;
+*) usage "$cmd" ;;
+esac
