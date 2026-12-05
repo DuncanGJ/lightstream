@@ -364,8 +364,7 @@ class PlayerTest {
         f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"))), 0)
         awaitUntil("first play") { f.controller.windows.isNotEmpty() }
 
-        f.player.cycleRepeat() // OFF → ALL
-        f.player.cycleRepeat() // ALL → ONE
+        f.player.cycleRepeat() // OFF → ONE
         f.controller.completeCurrent()
         awaitUntil("replay") { f.controller.nowPlayingId() == "a1" }
         assertEquals("a1", f.player.current.value?.id, "natural completion must replay")
