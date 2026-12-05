@@ -46,7 +46,7 @@ class HomeScreen(private val sealedActivity: SealedLightActivity) : SimpleLightS
             ) {
                 if (!configured) {
                     LightText(
-                        text = "Add your Navidrome server to begin.",
+                        text = "Add your server to begin.",
                         variant = LightTextVariant.Copy,
                         lighten = true,
                         modifier = Modifier.padding(vertical = 16.dp),
