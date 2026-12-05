@@ -35,6 +35,12 @@ these URLs handed straight to the media session. The Tool targets the
 server is added as another read-only consumer of the [[beets library (canonical source)]].
 Concrete server choice lives in the ADR.
 
+### Music server (kinds)
+The user's own server, of one of the kinds the Tool has a client for: **Subsonic** (any server
+with the [[Subsonic API (integration surface)]]) or **Jellyfin**. In code a kind is one
+implementation of `MusicServer`. Every kind must yield a [[Stream URL]]. Track, album and artist
+ids belong to one server and mean nothing to another. See ADR-0006.
+
 ### Player
 The role that decodes audio and drives the speaker/headphones. **Resolved: the Light
 Phone III is the Player** — audio comes out of the phone itself, for listening on the go.
