@@ -231,9 +231,9 @@ class Player(
     fun promoteToNext(index: Int) = editQueue { queue.promoteToNext(index) }
     fun moveUpcoming(from: Int, to: Int) = editQueue { queue.moveUpcoming(from, to) }
 
+    /** Steps repeat in the iPod's order: off, one, all, off. */
     fun cycleRepeat() {
         _repeat.value = when (_repeat.value) {
-            // The iPod's order.
             RepeatMode.OFF -> RepeatMode.ONE
             RepeatMode.ONE -> RepeatMode.ALL
             RepeatMode.ALL -> RepeatMode.OFF
