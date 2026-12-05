@@ -9,6 +9,7 @@ import com.thelightphone.music.model.SearchResults
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.queue.PagedSource
 import com.thelightphone.music.queue.Source
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -48,6 +49,7 @@ class LibraryRepository(
     private val dao: MetadataDao,
     private val now: () -> Long = { System.currentTimeMillis() },
     private val albumPageSize: Int = ALBUM_PAGE_SIZE,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -97,7 +99,7 @@ class LibraryRepository(
 
     /** Live search3 — the escape hatch alongside Browse. Uncached by policy; null offline. */
     suspend fun search(query: String): SearchResults? =
-        withContext(Dispatchers.IO) { runCatching { subsonic.search(query) }.getOrNull() }
+        withContext(io) { runCatching { subsonic.search(query) }.getOrNull() }
 
     /**
      * One page of the whole song library, network-first with cache fallback: pages you have
@@ -125,11 +127,11 @@ class LibraryRepository(
             if (freshJson == cachedJson) return@flow // unchanged: don't churn the UI
             dao.upsert(MetadataCacheEntity(key, freshJson, now()))
             emit(fresh)
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(io)
 
     /** Network-first: persist and return fresh, else fall back to the cache, else null. */
     private suspend fun <T> freshest(key: String, serializer: KSerializer<T>, fetch: suspend () -> T): T? =
-        withContext(Dispatchers.IO) {
+        withContext(io) {
             val fresh = runCatching { fetch() }.getOrNull()
             if (fresh != null) {
                 dao.upsert(MetadataCacheEntity(key, json.encodeToString(serializer, fresh), now()))
