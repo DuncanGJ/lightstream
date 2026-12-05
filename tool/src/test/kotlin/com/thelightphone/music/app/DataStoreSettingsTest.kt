@@ -1,6 +1,9 @@
 package com.thelightphone.music.app
 
-import com.thelightphone.music.subsonic.SubsonicCredentials
+import com.thelightphone.music.server.ServerCredentials
+import com.thelightphone.music.server.ServerKind
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,11 +14,26 @@ class DataStoreSettingsTest {
     @Test
     fun `saved credentials load back identically`() = runBlocking {
         val store = FakeDataStore()
-        val creds = SubsonicCredentials("https://music.example.com", "alice", "sw0rdfish")
+        val creds = ServerCredentials(ServerKind.Jellyfin, "https://music.example.com", "alice", "sw0rdfish")
 
         DataStoreSettings(store).saveCredentials(creds)
 
         assertEquals(creds, DataStoreSettings(store).loadCredentials())
+    }
+
+    @Test
+    fun `credentials saved before the server type existed load as Subsonic`() = runBlocking {
+        val store = FakeDataStore()
+        store.edit {
+            it[stringPreferencesKey("subsonic_base_url")] = "https://music.example.com"
+            it[stringPreferencesKey("subsonic_username")] = "alice"
+            it[stringPreferencesKey("subsonic_password")] = "sw0rdfish"
+        }
+
+        assertEquals(
+            ServerCredentials(ServerKind.Subsonic, "https://music.example.com", "alice", "sw0rdfish"),
+            DataStoreSettings(store).loadCredentials(),
+        )
     }
 
     @Test

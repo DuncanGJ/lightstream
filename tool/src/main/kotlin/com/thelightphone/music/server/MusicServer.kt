@@ -23,8 +23,23 @@ interface MusicServer : LibraryServer, TrackServer, CoverServer {
 
     companion object {
         const val UNREACHABLE = "server unreachable"
+        const val STREAM_BITRATE_KBPS = 256
     }
 }
+
+/**
+ * The kinds of server the tool has a client for (ADR-0006). The constant names are stored in
+ * Settings and shown to the user, so renaming one loses the saved choice.
+ */
+enum class ServerKind { Subsonic, Jellyfin }
+
+/** What the user enters in Settings to reach their server. */
+data class ServerCredentials(
+    val kind: ServerKind,
+    val baseUrl: String,
+    val username: String,
+    val password: String,
+)
 
 /** A request the server answered with a refusal. [message] is fit to show the user. */
 class ServerException(message: String) : RuntimeException(message)

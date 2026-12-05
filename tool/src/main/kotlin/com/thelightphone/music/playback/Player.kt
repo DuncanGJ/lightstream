@@ -29,8 +29,8 @@ interface RollingCache {
 /**
  * The single owner of playback state. It drives the [Queue] (every queue call is confined to
  * [scope] — the queue itself is not thread-safe), resolves each track to a cached file or a remote
- * Stream URL via [RollingCache]/[SubsonicClient], and hands the [PlaybackController] seam a *window*
- * of tracks — the current one plus what follows it — so playback survives the tool screen being
+ * Stream URL via [RollingCache] and the music server, and hands the [PlaybackController] seam a
+ * *window* of tracks — the current one plus what follows it — so playback survives the tool screen being
  * gone (ADR-0003). The player then walks that window on its own and the queue cursor follows via
  * [PlaybackController.onIndexChanged]; the tool is a bookkeeper for playback, no longer its heartbeat.
  *
@@ -43,7 +43,7 @@ class Player(
     private val controller: PlaybackController,
     private val scope: CoroutineScope,
     private val prefetchDepth: () -> Int = { DEFAULT_PREFETCH_DEPTH }, // supplier: Settings-tunable live
-    private val resolveRemote: (trackId: String) -> AudioSource.Remote,
+    private val resolveRemote: suspend (trackId: String) -> AudioSource.Remote,
 ) {
     private val _repeat = MutableStateFlow(RepeatMode.OFF)
     val repeatMode: StateFlow<RepeatMode> = _repeat

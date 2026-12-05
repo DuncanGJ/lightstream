@@ -1,5 +1,6 @@
 package com.thelightphone.music.subsonic
 
+import com.thelightphone.music.server.ServerException
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -54,8 +55,7 @@ private fun client(
             headers = headersOf(HttpHeaders.ContentType, "application/json"),
         )
     }
-    val creds = SubsonicCredentials(baseUrl, "alice", "sw0rdfish")
-    return SubsonicClient(creds, HttpClient(engine)) to engine
+    return SubsonicClient(baseUrl, "alice", "sw0rdfish", HttpClient(engine)) to engine
 }
 
 class SubsonicClientTest {
@@ -109,12 +109,11 @@ class SubsonicClientTest {
     }
 
     @Test
-    fun `server errors raise SubsonicException carrying the server's message`() = runBlocking {
+    fun `server errors raise ServerException carrying the server's message`() = runBlocking {
         val (client, _) = client(response = ERROR_AUTH)
 
-        val e = assertFailsWith<SubsonicException> { client.getArtists() }
+        val e = assertFailsWith<ServerException> { client.getArtists() }
 
-        assertEquals(40, e.code)
         assertEquals("Wrong username or password.", e.message)
     }
 
@@ -141,7 +140,7 @@ class SubsonicClientTest {
                 },
             )
         }
-        val sut = SubsonicClient(SubsonicCredentials("https://music.example.com", "alice", "sw0rdfish"), HttpClient(engine))
+        val sut = SubsonicClient("https://music.example.com", "alice", "sw0rdfish", HttpClient(engine))
 
         assertEquals(listOf("t1", "t2"), sut.getSongs(offset = 0, count = 2).map { it.id })
         assertEquals(listOf("t2", "t3"), sut.getSongs(offset = 1, count = 2).map { it.id })
@@ -169,31 +168,31 @@ class SubsonicClientTest {
     }
 
     @Test
-    fun `streamUrl honors the configured bitrate supplier`() {
+    fun `streamUrl honors the configured bitrate supplier`() = runBlocking {
         val engine = MockEngine { respond(OK_EMPTY, HttpStatusCode.OK) }
         var bitrate = 128
-        val client = SubsonicClient(
-            SubsonicCredentials("https://music.example.com", "alice", "pw"),
+        val client = SubsonicClient("https://music.example.com", "alice", "pw",
             HttpClient(engine),
             bitrateKbps = { bitrate },
         )
 
-        assertEquals("128", Url(client.streamUrl("t1")).parameters["maxBitRate"])
+        assertEquals("128", Url(client.resolveStreamUrl("t1")).parameters["maxBitRate"])
         bitrate = 64 // live: no client rebuild needed
-        assertEquals("64", Url(client.streamUrl("t1")).parameters["maxBitRate"])
+        assertEquals("64", Url(client.resolveStreamUrl("t1")).parameters["maxBitRate"])
     }
 
     @Test
-    fun `streamUrl is self-authenticating and requests 256k mp3`() {
+    fun `streamUrl is self-authenticating and requests 256k mp3`() = runBlocking {
         val (client, _) = client(baseUrl = "music.example.com")
 
-        val url = Url(client.streamUrl("t9"))
+        val url = Url(client.resolveStreamUrl("t9"))
 
         assertEquals("https", url.protocol.name)
         assertEquals("/rest/stream", url.encodedPath)
         assertEquals("t9", url.parameters["id"])
         assertEquals("256", url.parameters["maxBitRate"])
         assertEquals("mp3", url.parameters["format"])
+        assertEquals("1.13.0", url.parameters["v"], "Airsonic-Advanced refuses a newer protocol version")
         assertEquals("alice", url.parameters["u"])
         assertTrue(url.parameters.contains("t") && url.parameters.contains("s"), "auth must live in the URL itself")
     }
@@ -226,7 +225,7 @@ class SubsonicClientTest {
     @Test
     fun `trackBytes downloads the body of the track's stream URL`() = runBlocking {
         val engine = MockEngine { respond("12345678", HttpStatusCode.OK) }
-        val sut = SubsonicClient(SubsonicCredentials("https://music.example.com", "alice", "sw0rdfish"), HttpClient(engine))
+        val sut = SubsonicClient("https://music.example.com", "alice", "sw0rdfish", HttpClient(engine))
 
         assertEquals("12345678", sut.trackBytes("t1").decodeToString())
 
@@ -240,13 +239,13 @@ class SubsonicClientTest {
         var status = HttpStatusCode.NotFound
         var type = "audio/mpeg"
         val engine = MockEngine { respond("oops", status, headersOf(HttpHeaders.ContentType, type)) }
-        val sut = SubsonicClient(SubsonicCredentials("https://music.example.com", "alice", "sw0rdfish"), HttpClient(engine))
+        val sut = SubsonicClient("https://music.example.com", "alice", "sw0rdfish", HttpClient(engine))
 
-        assertFailsWith<SubsonicException> { sut.trackBytes("t1") }
+        assertFailsWith<ServerException> { sut.trackBytes("t1") }
 
         status = HttpStatusCode.OK
         type = "application/json"
-        assertFailsWith<SubsonicException> { sut.trackBytes("t1") }
+        assertFailsWith<ServerException> { sut.trackBytes("t1") }
         Unit
     }
 
@@ -254,7 +253,7 @@ class SubsonicClientTest {
     fun `coverBytes asks for the sized cover and is null when the server refuses`() = runBlocking {
         var status = HttpStatusCode.OK
         val engine = MockEngine { respond(byteArrayOf(1, 2, 3), status) }
-        val sut = SubsonicClient(SubsonicCredentials("https://music.example.com", "alice", "sw0rdfish"), HttpClient(engine))
+        val sut = SubsonicClient("https://music.example.com", "alice", "sw0rdfish", HttpClient(engine))
 
         assertEquals(listOf<Byte>(1, 2, 3), sut.coverBytes("al1", 240)?.toList())
         val url = engine.requestHistory.single().url

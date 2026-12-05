@@ -8,25 +8,26 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.thelightphone.music.cache.TrackCache
 import com.thelightphone.music.playback.Player
-import com.thelightphone.music.subsonic.SubsonicClient
-import com.thelightphone.music.subsonic.SubsonicCredentials
+import com.thelightphone.music.server.MusicServer
+import com.thelightphone.music.server.ServerCredentials
+import com.thelightphone.music.server.ServerKind
 import kotlinx.coroutines.flow.first
 
 /**
  * Dev/debug tunables surfaced in Settings. Defaults live with the modules that consume them
- * ([TrackCache], [Player], [SubsonicClient]) — this class only mirrors them, so they can't drift.
+ * ([TrackCache], [Player], [MusicServer]) — this class only mirrors them, so they can't drift.
  */
 data class Tunables(
     val cacheBudgetMb: Int = (TrackCache.DEFAULT_BUDGET_BYTES / (1024L * 1024L)).toInt(),
     val prefetchDepth: Int = Player.DEFAULT_PREFETCH_DEPTH,
-    val streamBitrateKbps: Int = SubsonicClient.STREAM_BITRATE_KBPS,
+    val streamBitrateKbps: Int = MusicServer.STREAM_BITRATE_KBPS,
 )
 
 /** The persisted settings: server credentials, tunables and the queued-flash time. */
 interface SettingsStore {
-    /** Null until the user has saved a server. */
-    suspend fun loadCredentials(): SubsonicCredentials?
-    suspend fun saveCredentials(creds: SubsonicCredentials)
+    /** Null until the user has saved a server. Credentials saved without a kind are Subsonic. */
+    suspend fun loadCredentials(): ServerCredentials?
+    suspend fun saveCredentials(creds: ServerCredentials)
     suspend fun loadTunables(): Tunables
     suspend fun saveTunables(tunables: Tunables)
     suspend fun loadQueuedFlashMs(): Long
@@ -40,6 +41,8 @@ interface SettingsStore {
 /** [SettingsStore] over the tool's shared Preferences DataStore. */
 class DataStoreSettings(private val dataStore: DataStore<Preferences>) : SettingsStore {
     private companion object {
+        // The "subsonic_" keys hold either kind's values. Renaming them signs out existing installs.
+        val SERVER_KIND = stringPreferencesKey("server_kind")
         val BASE_URL = stringPreferencesKey("subsonic_base_url")
         val USERNAME = stringPreferencesKey("subsonic_username")
         val PASSWORD = stringPreferencesKey("subsonic_password")
@@ -74,20 +77,22 @@ class DataStoreSettings(private val dataStore: DataStore<Preferences>) : Setting
         dataStore.edit { it[QUEUED_FLASH_MS] = ms }
     }
 
-    override suspend fun loadCredentials(): SubsonicCredentials? {
+    override suspend fun loadCredentials(): ServerCredentials? {
         val prefs = dataStore.data.first()
         val url = prefs[BASE_URL]
         val user = prefs[USERNAME]
         val pass = prefs[PASSWORD]
         return if (!url.isNullOrBlank() && !user.isNullOrBlank() && pass != null) {
-            SubsonicCredentials(url, user, pass)
+            val kind = ServerKind.entries.firstOrNull { it.name == prefs[SERVER_KIND] } ?: ServerKind.Subsonic
+            ServerCredentials(kind, url, user, pass)
         } else {
             null
         }
     }
 
-    override suspend fun saveCredentials(creds: SubsonicCredentials) {
+    override suspend fun saveCredentials(creds: ServerCredentials) {
         dataStore.edit {
+            it[SERVER_KIND] = creds.kind.name
             it[BASE_URL] = creds.baseUrl
             it[USERNAME] = creds.username
             it[PASSWORD] = creds.password

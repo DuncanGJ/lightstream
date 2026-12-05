@@ -1,7 +1,8 @@
 # LightStream
 
 LightStream is a music player for the Light Phone III. It streams from a music server that you
-run yourself, such as [Navidrome](https://www.navidrome.org/), over the Subsonic API.
+run yourself: one that speaks the Subsonic API, such as
+[Navidrome](https://www.navidrome.org/), or a [Jellyfin](https://jellyfin.org/) server.
 
 It is built with the [Light SDK](https://github.com/lightphone/light-sdk). This repository is a
 fork of that SDK; the tool's own code is in [`tool/`](tool).
@@ -22,7 +23,8 @@ plays what you pick.
 ## What you need
 
 - A Light Phone III on a LightOS version that runs SDK tools.
-- A server that speaks the Subsonic API. LightStream is developed against Navidrome.
+- A server that speaks the Subsonic API, or a Jellyfin server. You choose which in Settings, under
+  Server type. LightStream is developed against Navidrome.
 - An `https://` address for that server that the phone can reach. Plain `http://` servers are not
   supported. An address typed without a scheme is treated as `https://`.
 
@@ -34,16 +36,21 @@ code dependency is the Light SDK.
 
 What leaves the phone, and only to your server:
 
-- Your user name, and a token made from your password and a random salt. Both are in the address
-  of every request, including the address a track is streamed from. This is the standard Subsonic
-  sign-in. Your password itself is never sent.
+- To a Subsonic server: your user name, and a token made from your password and a random salt.
+  Both are in the address of every request, including the address a track is streamed from. This
+  is the standard Subsonic sign-in. Your password itself is never sent.
+- To a Jellyfin server: your user name and password, once per sign-in, over HTTPS. The server
+  answers with a token, and every later request carries that token instead. It is in the address a
+  track is streamed from. The token is kept in memory only, so the tool signs in again after a
+  restart.
 - The requests needed to do what you ask: list artists, albums, songs and playlists, run a search
   you type, fetch a cover, stream a track.
 
 What stays on the phone, in the tool's private storage:
 
-- Your server address, user name and password. The password is stored as you typed it, because
-  the Subsonic sign-in needs it to make each token.
+- Your server type, address, user name and password. The password is stored as you typed it,
+  because the Subsonic sign-in needs it to make each token and the Jellyfin sign-in needs it to
+  get a new one.
 - Audio the server has already transcoded for the tracks you played or were about to play, up to a
   size limit you can change in Settings.
 - The album covers and library lists you have seen.
@@ -72,8 +79,8 @@ To install a debug build on your own phone through the Tool Manager, follow
 ./gradlew :tool:uploadTool -Pdevice.ip=<phone-ip> -Pdevice.token=<hex key>
 ```
 
-Then open LightStream on the phone, go to Settings, and enter your server address, user name and
-password.
+Then open LightStream on the phone, go to Settings, and choose your server type and enter your
+server address, user name and password.
 
 With USB debugging on, `scripts/lsctl` installs and drives the tool over `adb`; run
 `scripts/lsctl --help`. [scripts/verify/SKILL.md](scripts/verify/SKILL.md) explains how to use it.

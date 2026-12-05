@@ -18,7 +18,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
-/** What the [LibraryRepository] asks of the music server: the Subsonic API in production (ADR-0001). */
+/** What the [LibraryRepository] asks of the music server: a `MusicServer` in production (ADR-0006). */
 interface LibraryServer {
     suspend fun getArtists(): List<Artist>
     suspend fun getAlbums(size: Int, offset: Int): List<Album>
