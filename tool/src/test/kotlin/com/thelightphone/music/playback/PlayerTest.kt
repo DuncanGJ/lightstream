@@ -3,6 +3,7 @@ package com.thelightphone.music.playback
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.queue.ListSource
 import io.ktor.http.Url
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +30,13 @@ private class FakeRollingCache : RollingCache {
     private val cached = CopyOnWriteArrayList<String>()
     val prefetchRequests = CopyOnWriteArrayList<String>()
 
-    override suspend fun localPath(trackId: String): String? = if (trackId in cached) "/cache/$trackId.mp3" else null
+    /** While set, every lookup waits on it: the gap between a skip and the window reaching the player. */
+    var hold: CompletableDeferred<Unit>? = null
+
+    override suspend fun localPath(trackId: String): String? {
+        hold?.await()
+        return if (trackId in cached) "/cache/$trackId.mp3" else null
+    }
     override suspend fun touch(trackId: String) = Unit
     override suspend fun prefetch(tracks: List<Track>) {
         tracks.forEach { prefetchRequests.add(it.id); cached.addIfAbsent(it.id) }
@@ -139,7 +146,86 @@ private fun FakePlaybackController.windowIds(): List<String?> =
 
 private fun FakePlaybackController.nowPlayingId(): String? = nowPlaying?.let { playedId(it.source) }
 
+private fun timed(id: String) = track(id).copy(durationSec = 214)
+
+/**
+ * Runs [change] at [fromMs] of a playing track while the next window is still being resolved, and
+ * checks the time shown for the track it lands on, [expectedId], is that track's own.
+ */
+private suspend fun assertNoStaleTime(f: Fixture, fromMs: Int, expectedId: String, change: Player.() -> Unit) {
+    val handedOver = f.controller.windows.size
+    f.controller.setPosition(fromMs)
+    awaitUntil("old position shown") { f.player.state.value.positionMs == fromMs }
+    val hold = CompletableDeferred<Unit>().also { f.cache.hold = it }
+
+    f.player.change()
+    awaitUntil("track changed") { f.player.current.value?.id == expectedId }
+    awaitUntil("time reset with the track") { f.player.state.value.positionMs == 0 }
+    assertEquals(214_000, f.player.state.value.durationMs, "the new track's library length, not the old track's")
+
+    f.controller.setPosition(fromMs + 250) // the old track is still playing, and still reporting
+    delay(50)
+    assertEquals(0, f.player.state.value.positionMs, "a late report for the old track is not the new track's time")
+
+    hold.complete(Unit)
+    awaitUntil("handed over") { f.controller.windows.size == handedOver + 1 }
+    f.controller.setPosition(2_000)
+    awaitUntil("the new track's own time") { f.player.state.value.positionMs == 2_000 }
+    assertEquals(f.controller.durationOnPlay, f.player.state.value.durationMs)
+}
+
 class PlayerTest {
+
+    @Test
+    fun `next shows the new track at zero until the player reports for it`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), timed("a2"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+
+        assertNoStaleTime(f, fromMs = 23_000, expectedId = "a2") { skipNext() }
+        f.player.release()
+    }
+
+    @Test
+    fun `stepping back shows the earlier track at zero until the player reports for it`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(timed("a1"), track("a2"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        f.player.skipNext()
+        awaitUntil("second track") { f.controller.nowPlayingId() == "a2" }
+
+        assertNoStaleTime(f, fromMs = 1_000, expectedId = "a1") { skipPrevious() }
+        f.player.release()
+    }
+
+    @Test
+    fun `picking a track shows it at zero until the player reports for it`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+
+        assertNoStaleTime(f, fromMs = 23_000, expectedId = "b1") { playFrom(ListSource("B", listOf(timed("b1"))), 0) }
+        f.player.release()
+    }
+
+    @Test
+    fun `previous straight after next returns to the track that was left`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        f.controller.setPosition(23_000)
+        val hold = CompletableDeferred<Unit>().also { f.cache.hold = it }
+
+        f.player.skipNext()
+        awaitUntil("skipped") { f.player.current.value?.id == "a2" }
+        f.player.skipPrevious() // the 0:23 still reported belongs to a1; a2 is at 0:00, so this steps back
+        awaitUntil("stepped back") { f.player.current.value?.id == "a1" }
+        hold.complete(Unit)
+
+        awaitUntil("back on a1") { f.controller.nowPlayingId() == "a1" }
+        assertEquals(emptyList(), f.controller.seeks, "the track being left is not restarted")
+        f.player.release()
+    }
 
     @Test
     fun `playing hands the detached player the whole upcoming window, not one track`() = runBlocking {
