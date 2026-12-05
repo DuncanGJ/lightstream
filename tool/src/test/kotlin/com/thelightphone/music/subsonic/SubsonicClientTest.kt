@@ -126,6 +126,33 @@ class SubsonicClientTest {
     }
 
     @Test
+    fun `getSongs walks the albums on a server that lists nothing for the empty search`() = runBlocking {
+        fun ok(body: String) = """{"subsonic-response":{"status":"ok","version":"1.15.0",$body}}"""
+        val engine = MockEngine { request ->
+            val id = request.url.parameters["id"]
+            respond(
+                when (request.url.encodedPath.substringAfterLast('/')) {
+                    "search3" -> ok(""""searchResult3":{}""")
+                    "getAlbumList2" -> ok(""""albumList2":{"album":[{"id":"al1","name":"A","songCount":2},{"id":"al2","name":"B","songCount":1}]}""")
+                    else -> ok(
+                        if (id == "al1") """"album":{"id":"al1","name":"A","song":[{"id":"t1","title":"One"},{"id":"t2","title":"Two"}]}"""
+                        else """"album":{"id":"al2","name":"B","song":[{"id":"t3","title":"Three"}]}""",
+                    )
+                },
+            )
+        }
+        val sut = SubsonicClient(SubsonicCredentials("https://music.example.com", "alice", "sw0rdfish"), HttpClient(engine))
+
+        assertEquals(listOf("t1", "t2"), sut.getSongs(offset = 0, count = 2).map { it.id })
+        assertEquals(listOf("t2", "t3"), sut.getSongs(offset = 1, count = 2).map { it.id })
+        assertEquals(emptyList(), sut.getSongs(offset = 3, count = 2).map { it.id })
+
+        val paths = engine.requestHistory.map { it.url.encodedPath.substringAfterLast('/') }
+        assertEquals(1, paths.count { it == "search3" }, "the empty search is tried once")
+        assertEquals(1, paths.count { it == "getAlbumList2" }, "the album list is fetched once")
+    }
+
+    @Test
     fun `getSongs pages the whole library via empty-query search3`() = runBlocking {
         val (client, engine) = client(response = SONGS_PAGE)
 
