@@ -5,12 +5,15 @@ import com.thelightphone.music.art.AndroidArtCodec
 import com.thelightphone.music.cache.CacheDatabase
 import com.thelightphone.music.cache.MetadataDatabase
 import com.thelightphone.music.cache.TrackCache
+import com.thelightphone.music.jellyfin.JellyfinClient
 import com.thelightphone.music.library.LibraryRepository
 import com.thelightphone.music.playback.AudioSource
 import com.thelightphone.music.playback.LightAudioPlaybackController
 import com.thelightphone.music.playback.Player
+import com.thelightphone.music.server.MusicServer
+import com.thelightphone.music.server.ServerCredentials
+import com.thelightphone.music.server.ServerKind
 import com.thelightphone.music.subsonic.SubsonicClient
-import com.thelightphone.music.subsonic.SubsonicCredentials
 import com.thelightphone.sdk.audio.LightAudio
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +24,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.io.File
+
+/** The one place a [ServerKind] becomes its client. */
+internal fun musicServer(creds: ServerCredentials, http: HttpClient, bitrateKbps: () -> Int): MusicServer =
+    when (creds.kind) {
+        ServerKind.Subsonic -> SubsonicClient(creds.baseUrl, creds.username, creds.password, http, bitrateKbps = bitrateKbps)
+        ServerKind.Jellyfin -> JellyfinClient(creds.baseUrl, creds.username, creds.password, http, bitrateKbps)
+    }
 
 /**
  * The running app's state: the current [Session], the live tunables, and what Settings can do to
@@ -56,10 +66,10 @@ class SessionController(
         settings.loadCredentials()?.let { configure(it) }
     }
 
-    override suspend fun setCredentials(creds: SubsonicCredentials): String? {
+    override suspend fun setCredentials(creds: ServerCredentials): String? {
         settings.saveCredentials(creds)
         val session = configure(creds)
-        return session.subsonic.pingError()
+        return session.server.pingError()
     }
 
     override suspend fun setQueuedFlashMs(ms: Long) {
@@ -77,13 +87,9 @@ class SessionController(
         _session.value?.art?.clear()
     }
 
-    private fun configure(creds: SubsonicCredentials): Session {
+    private fun configure(creds: ServerCredentials): Session {
         _session.value?.player?.release()
-        val client = SubsonicClient(
-            creds,
-            http,
-            bitrateKbps = { tunables.value.streamBitrateKbps },
-        )
+        val client = musicServer(creds, http) { tunables.value.streamBitrateKbps }
         val cache = TrackCache(
             db.cacheDao(),
             client,
@@ -95,7 +101,7 @@ class SessionController(
             LightAudioPlaybackController(audio, scope),
             scope,
             prefetchDepth = { tunables.value.prefetchDepth },
-            resolveRemote = { AudioSource.Remote(client.streamUrl(it)) },
+            resolveRemote = { AudioSource.Remote(client.resolveStreamUrl(it)) },
         )
         val art = AlbumArt(client, artDir, AndroidArtCodec)
         val session = Session(client, LibraryRepository(client, metadataDb.metadataDao()), player, cache, art)

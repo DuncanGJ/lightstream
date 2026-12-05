@@ -1,13 +1,13 @@
 package com.thelightphone.music.subsonic
 
-import com.thelightphone.music.art.CoverServer
-import com.thelightphone.music.cache.TrackServer
-import com.thelightphone.music.library.LibraryServer
 import com.thelightphone.music.model.Album
 import com.thelightphone.music.model.Artist
 import com.thelightphone.music.model.Playlist
 import com.thelightphone.music.model.SearchResults
 import com.thelightphone.music.model.Track
+import com.thelightphone.music.server.MusicServer
+import com.thelightphone.music.server.ServerException
+import com.thelightphone.music.server.normaliseBaseUrl
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -20,45 +20,31 @@ import kotlinx.serialization.json.Json
 import java.net.URLEncoder
 import java.security.MessageDigest
 
-/** Connection + credentials for a Subsonic/OpenSubsonic server (e.g. Navidrome). */
-data class SubsonicCredentials(
-    val baseUrl: String,   // e.g. https://music.example.com  (no trailing /rest)
-    val username: String,
-    val password: String,
-)
-
 /**
  * A minimal Subsonic/OpenSubsonic client (see ADR-0001). Auth is per-request salted token
- * (t = md5(password + salt)); [streamUrl] carries the same auth in its query so the resulting
- * URL is self-authenticating and can be handed to any dumb player — the Stream URL contract in
- * CONTEXT.md. Responses are read as text and decoded explicitly so the client does not depend on
+ * (t = md5(password + salt)); [resolveStreamUrl] carries the same auth in its query so the
+ * resulting URL is self-authenticating and can be handed to any dumb player — the Stream URL
+ * contract in CONTEXT.md. Responses are read as text and decoded explicitly so the client does not depend on
  * the server returning a JSON content-type.
  */
 class SubsonicClient(
-    private val creds: SubsonicCredentials,
+    baseUrl: String, // e.g. https://music.example.com (no trailing /rest)
+    private val username: String,
+    private val password: String,
     private val http: HttpClient,
     private val clientName: String = "lightlms",
-    private val bitrateKbps: () -> Int = { STREAM_BITRATE_KBPS }, // supplier: Settings-tunable live
-) : LibraryServer, TrackServer, CoverServer {
+    private val bitrateKbps: () -> Int = { MusicServer.STREAM_BITRATE_KBPS }, // supplier: Settings-tunable live
+) : MusicServer {
     private val json = Json { ignoreUnknownKeys = true }
+    private val baseUrl = normaliseBaseUrl(baseUrl)
 
-    // A scheme-less base URL makes Ktor treat it as a *path* on its default host — literally
-    // http://localhost — yielding baffling "CLEARTEXT to localhost" errors. Normalise: trim,
-    // strip trailing slashes, and default the scheme to https://.
-    private val baseUrl: String = creds.baseUrl.trim().trimEnd('/').let {
-        if (it.startsWith("http://", ignoreCase = true) ||
-            it.startsWith("https://", ignoreCase = true)
-        ) it else "https://$it"
-    }
-
-    /** Null when the server accepts; the server's own message when it refuses; [UNREACHABLE] when nothing answers. */
-    suspend fun pingError(): String? = try {
+    override suspend fun pingError(): String? = try {
         request("ping")
         null
-    } catch (e: SubsonicException) {
-        e.message?.take(200) ?: UNREACHABLE
+    } catch (e: ServerException) {
+        e.message?.take(200) ?: MusicServer.UNREACHABLE
     } catch (e: Exception) {
-        UNREACHABLE
+        MusicServer.UNREACHABLE
     }
 
     override suspend fun getArtists(): List<Artist> =
@@ -156,8 +142,8 @@ class SubsonicClient(
         return all
     }
 
-    /** The self-authenticating, server-transcoded Stream URL for a track (MP3, tunable bitrate). */
-    fun streamUrl(trackId: String): String = buildUrl(
+    /** Always transcoded to MP3 at the configured bitrate; the sign-in rides in the query. */
+    override suspend fun resolveStreamUrl(trackId: String): String = buildUrl(
         "stream",
         mapOf(
             "id" to trackId,
@@ -172,11 +158,11 @@ class SubsonicClient(
 
     /** Throws unless the server answered with audio: an error body must never be cached as a track. */
     override suspend fun trackBytes(trackId: String): ByteArray {
-        val response = http.get(streamUrl(trackId))
+        val response = http.get(resolveStreamUrl(trackId))
         // Subsonic reports a failed stream as HTTP 200 with a JSON or XML error body.
         val subtype = response.contentType()?.contentSubtype
         if (!response.status.isSuccess() || subtype == "json" || subtype == "xml") {
-            throw SubsonicException(0, "stream failed: HTTP ${response.status.value}, ${response.contentType()}")
+            throw ServerException("stream failed: HTTP ${response.status.value}, ${response.contentType()}")
         }
         return response.body()
     }
@@ -195,8 +181,7 @@ class SubsonicClient(
         val text = http.get(buildUrl(endpoint, extra)).bodyAsText()
         val r = json.decodeFromString(SubsonicEnvelope.serializer(), text).response
         if (r.status != "ok") {
-            val e = r.error
-            throw SubsonicException(e?.code ?: -1, e?.message ?: "Subsonic '$endpoint' failed")
+            throw ServerException(r.error?.message ?: "Subsonic '$endpoint' failed")
         }
         r
     }
@@ -204,8 +189,8 @@ class SubsonicClient(
     private fun buildUrl(endpoint: String, extra: Map<String, String>): String {
         val salt = newSalt()
         val params = linkedMapOf(
-            "u" to creds.username,
-            "t" to md5(creds.password + salt),
+            "u" to username,
+            "t" to md5(password + salt),
             "s" to salt,
             "v" to PROTOCOL_VERSION,
             "c" to clientName,
@@ -229,16 +214,12 @@ class SubsonicClient(
     private fun String.enc(): String = URLEncoder.encode(this, "UTF-8")
 
     companion object {
-        /** [pingError]'s answer when the request failed before the server could reply. */
-        const val UNREACHABLE = "server unreachable"
-        private const val PROTOCOL_VERSION = "1.16.1"
+        // Airsonic-Advanced refuses 1.16.1; Navidrome and Gonic accept 1.13.0.
+        private const val PROTOCOL_VERSION = "1.13.0"
         private const val ALBUM_WALK_PAGE = 500
-        const val STREAM_BITRATE_KBPS = 256
         const val STREAM_FORMAT = "mp3"
     }
 }
-
-class SubsonicException(val code: Int, message: String) : RuntimeException(message)
 
 private fun AlbumItem.toAlbum() = Album(id, name, artist, artistId, year, songCount)
 private fun SongItem.toTrack() = Track(id, title, artist, album, albumId, track, duration, coverArt)

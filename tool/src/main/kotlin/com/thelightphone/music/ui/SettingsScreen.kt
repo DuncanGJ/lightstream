@@ -17,12 +17,14 @@ import com.thelightphone.music.app.DataStoreSettings
 import com.thelightphone.music.app.SettingsStore
 import com.thelightphone.music.app.Tunables
 import com.thelightphone.music.cache.CacheUsage
-import com.thelightphone.music.subsonic.SubsonicClient
-import com.thelightphone.music.subsonic.SubsonicCredentials
+import com.thelightphone.music.server.MusicServer
+import com.thelightphone.music.server.ServerCredentials
+import com.thelightphone.music.server.ServerKind
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.ui.LightText
+import com.thelightphone.sdk.ui.LightTextField
 import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.lightClickable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +37,8 @@ class SettingsViewModel(
     private val app: AppControl,
     private val hasData: () -> Boolean = { true },
 ) : LightViewModel<Unit>() {
+    private val _kind = MutableStateFlow(ServerKind.Subsonic)
+    val kind: StateFlow<ServerKind> = _kind.asStateFlow()
     private val _url = MutableStateFlow("")
     val url: StateFlow<String> = _url.asStateFlow()
     private val _user = MutableStateFlow("")
@@ -54,6 +58,7 @@ class SettingsViewModel(
     init {
         viewModelScope.launch {
             settings.loadCredentials()?.let {
+                _kind.value = it.kind
                 _url.value = it.baseUrl
                 _user.value = it.username
                 _pass.value = it.password
@@ -91,6 +96,11 @@ class SettingsViewModel(
         viewModelScope.launch { app.setTunables(tunables) }
     }
 
+    /** Steps to the next kind, and from the last back to the first. */
+    fun nextKind() {
+        _kind.value = ServerKind.entries.let { it[(_kind.value.ordinal + 1) % it.size] }
+    }
+
     fun setUrl(value: String) { _url.value = value }
     fun setUser(value: String) { _user.value = value }
     fun setPass(value: String) { _pass.value = value }
@@ -99,11 +109,11 @@ class SettingsViewModel(
         viewModelScope.launch {
             _status.value = "Saving…"
             val error = app.setCredentials(
-                SubsonicCredentials(_url.value.trim(), _user.value.trim(), _pass.value),
+                ServerCredentials(_kind.value, _url.value.trim(), _user.value.trim(), _pass.value),
             )
             _status.value = when (error) {
                 null -> "Connected ✓"
-                SubsonicClient.UNREACHABLE -> "Saved. " + unreachableMessage(hasData(), "save again")
+                MusicServer.UNREACHABLE -> "Saved. " + unreachableMessage(hasData(), "save again")
                 else -> "Saved — $error"
             }
         }
@@ -122,6 +132,7 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
 
     @Composable
     override fun Content() {
+        val kind by viewModel.kind.collectAsState()
         val url by viewModel.url.collectAsState()
         val user by viewModel.user.collectAsState()
         val pass by viewModel.pass.collectAsState()
@@ -136,11 +147,18 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
             ) {
+                LightTextField(
+                    label = "Server type",
+                    value = kind.name,
+                    placeholder = "",
+                    onClick = { viewModel.nextKind() },
+                    modifier = Modifier.padding(top = 8.dp),
+                )
                 TextEntryField(
                     label = "Server URL",
                     value = url,
                     placeholder = "https://music.example.com",
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(top = 16.dp),
                     onResult = { viewModel.setUrl(it) },
                 )
                 TextEntryField(

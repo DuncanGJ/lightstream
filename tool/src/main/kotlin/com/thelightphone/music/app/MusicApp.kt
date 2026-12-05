@@ -6,8 +6,8 @@ import com.thelightphone.music.cache.MetadataDatabase
 import com.thelightphone.music.cache.TrackCache
 import com.thelightphone.music.library.LibraryRepository
 import com.thelightphone.music.playback.Player
-import com.thelightphone.music.subsonic.SubsonicClient
-import com.thelightphone.music.subsonic.SubsonicCredentials
+import com.thelightphone.music.server.MusicServer
+import com.thelightphone.music.server.ServerCredentials
 import com.thelightphone.sdk.SealedLightContext
 import com.thelightphone.sdk.audio.LightAudio
 import com.thelightphone.sdk.buildDatabase
@@ -33,7 +33,7 @@ import java.io.File
  * browse screen ever outlives a session swap.
  */
 class Session(
-    val subsonic: SubsonicClient,
+    val server: MusicServer,
     val library: LibraryRepository,
     val player: Player,
     val trackCache: TrackCache,
@@ -48,7 +48,7 @@ interface AppControl {
     val session: StateFlow<Session?>
 
     /** Persist + apply new credentials; null if the new server answers, else the failure reason. */
-    suspend fun setCredentials(creds: SubsonicCredentials): String?
+    suspend fun setCredentials(creds: ServerCredentials): String?
     suspend fun setQueuedFlashMs(ms: Long)
     suspend fun setTunables(tunables: Tunables)
     suspend fun clearMetadataCache()

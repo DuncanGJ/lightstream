@@ -13,7 +13,7 @@ interface ArtCodec {
     fun encodePng(image: Gray): ByteArray
 }
 
-/** Where [AlbumArt] gets covers from: the Subsonic API in production (ADR-0001). */
+/** Where [AlbumArt] gets covers from: a `MusicServer` in production (ADR-0006). */
 fun interface CoverServer {
     /** The encoded cover, server-resized to a [sizePx] square, or null if the server has none. */
     suspend fun coverBytes(coverArtId: String, sizePx: Int): ByteArray?

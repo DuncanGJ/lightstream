@@ -45,7 +45,7 @@ class JellyfinClient(
     private val username: String,
     private val password: String,
     private val http: HttpClient,
-    private val bitrateKbps: () -> Int = { STREAM_BITRATE_KBPS },
+    private val bitrateKbps: () -> Int = { MusicServer.STREAM_BITRATE_KBPS },
 ) : MusicServer {
     private val json = Json { ignoreUnknownKeys = true }
     private val baseUrl = normaliseBaseUrl(baseUrl)
@@ -197,7 +197,6 @@ class JellyfinClient(
             .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
 
     companion object {
-        const val STREAM_BITRATE_KBPS = 256
         private const val SEARCH_LIMIT = 60
     }
 }
