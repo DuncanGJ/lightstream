@@ -55,9 +55,16 @@ class Player(
 
     /**
      * The track a button is moving playback away from, from the tap until the seam has been handed
-     * the new window. The seam's reports carry no track, and until then they are still this one's.
+     * the new window. The seam's reports carry no track, and until then they are still this one's:
+     * its index and window-end reports are for the window being replaced, and are ignored.
      */
     private val leaving = MutableStateFlow<Track?>(null)
+
+    /**
+     * The window being resolved for the seam, or null when the seam holds the one it should. Only
+     * the newest is handed over: one replaced while it resolved is for a track no longer current.
+     */
+    private var pendingWindow: List<Track>? = null
 
     /**
      * Long-lived collectors of this Player's own. A child of [scope] so they stop with it, but
@@ -99,8 +106,8 @@ class Player(
     private var windowStale = false
 
     init {
-        controller.onIndexChanged = { index -> scope.launch { followIndex(index) } }
-        controller.onWindowEnd = { scope.launch { finishQueue() } }
+        controller.onIndexChanged = { index -> scope.launch { if (leaving.value == null) followIndex(index) } }
+        controller.onWindowEnd = { scope.launch { if (leaving.value == null) finishQueue() } }
     }
 
     /** Begin playing [source] at [index]; the rest of the source becomes the up-next queue. */
@@ -111,7 +118,8 @@ class Player(
 
     /**
      * Runs a button's [move] of the queue cursor and its hand-over to the seam, with [leaving] set
-     * throughout. A re-point already in flight keeps its [leaving]: the seam still reports that track.
+     * until the seam has the window. A re-point already in flight keeps its [leaving], and one
+     * overtaken by a newer re-point leaves it set: the seam still reports that track.
      */
     private fun repoint(move: suspend () -> Unit) {
         scope.launch {
@@ -119,7 +127,7 @@ class Player(
             try {
                 move()
             } finally {
-                leaving.value = null
+                if (pendingWindow == null) leaving.value = null
             }
         }
     }
@@ -195,6 +203,7 @@ class Player(
     /** The queue ran out: the last song completed, so it belongs in History, not back in the queue. */
     private suspend fun finishQueue() {
         queue.finish()
+        pendingWindow = null
         controller.clear()
         windowSize = 0
         refreshUpcoming()
@@ -279,10 +288,16 @@ class Player(
         if (tracks.isEmpty()) return
         // History rides along behind the start entry, so a car or headset "previous" can step back.
         val behind = queue.recentHistory(HISTORY_DEPTH)
-        controller.play(
-            (behind + tracks).map { PlayableTrack(it.id, resolve(it), it.title, it.artist, it.album, it.durationMs()) },
-            startIndex = behind.size,
-        )
+        val window = behind + tracks
+        pendingWindow = window
+        try {
+            val playable = window.map { PlayableTrack(it.id, resolve(it), it.title, it.artist, it.album, it.durationMs()) }
+            if (pendingWindow !== window) return
+            controller.play(playable, startIndex = behind.size)
+        } finally {
+            if (pendingWindow === window) pendingWindow = null
+        }
+        leaving.value = null
         windowIndex = behind.size
         windowSize = behind.size + tracks.size
         windowStale = false
