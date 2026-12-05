@@ -75,6 +75,9 @@ To install a debug build on your own phone through the Tool Manager, follow
 Then open LightStream on the phone, go to Settings, and enter your server address, user name and
 password.
 
+With USB debugging on, `scripts/lsctl` installs and drives the tool over `adb`; run
+`scripts/lsctl --help`. [scripts/verify/SKILL.md](scripts/verify/SKILL.md) explains how to use it.
+
 ## How it is put together
 
 - [`CONTEXT.md`](CONTEXT.md) defines the terms the code uses: Source, Queue, Play Next, Rolling
