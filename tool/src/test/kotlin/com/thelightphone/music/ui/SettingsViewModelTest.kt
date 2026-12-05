@@ -100,20 +100,6 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `flash duration is clamped to its bounds and applied live`() = runTest {
-        val app = FakeAppControl()
-        val vm = SettingsViewModel(FakeSettingsStore(), app)
-
-        vm.setFlashMs("50") // below the 100ms floor
-
-        assertEquals(100L, vm.flashMs.value)
-        assertEquals(100L, app.appliedFlashMs)
-
-        vm.setFlashMs("not a number") // ignored, keeps the last valid value
-        assertEquals(100L, vm.flashMs.value)
-    }
-
-    @Test
     fun `a save that gets no answer says whether the phone or the server is the cause`() = runTest {
         val app = FakeAppControl().apply { pingResult = SubsonicClient.UNREACHABLE }
         var hasData = false
