@@ -51,8 +51,7 @@ class SubsonicClient(
         ) it else "https://$it"
     }
 
-    /** Null if the server is reachable and responds OK; otherwise a short failure reason. */
-    /** Null when the server answers; the server's own message when it refuses; [UNREACHABLE] when nothing answers. */
+    /** Null when the server accepts; the server's own message when it refuses; [UNREACHABLE] when nothing answers. */
     suspend fun pingError(): String? = try {
         request("ping")
         null
