@@ -127,6 +127,20 @@ class JellyfinClientTest {
     }
 
     @Test
+    fun `each track and bitrate gets its own play session, so the server never reuses another's transcode`() = runBlocking {
+        var kbps = 128
+        val sut = client(engine { respond("") }) { kbps }
+        fun session(trackId: String) = runBlocking { Url(sut.resolveStreamUrl(trackId)).parameters["playSessionId"] }
+
+        val first = session("t9")
+
+        assertEquals(first, session("t9"))
+        assertTrue(first != session("t8"), "another track")
+        kbps = 64
+        assertTrue(first != session("t9"), "another bitrate")
+    }
+
+    @Test
     fun `coverBytes is null when the item has no picture`() = runBlocking {
         var status = HttpStatusCode.OK
         val sut = client(engine { respond(byteArrayOf(1, 2, 3), status) })

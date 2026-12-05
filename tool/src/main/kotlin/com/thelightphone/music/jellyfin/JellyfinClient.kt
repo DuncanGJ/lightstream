@@ -122,11 +122,18 @@ class JellyfinClient(
             "StartIndex" to offset.toString(), "Limit" to count.toString(), "EnableTotalRecordCount" to "false",
         ).map { it.toTrack() }
 
-    /** Always transcoded to MP3 at the configured bitrate; the token rides in the query. */
+    /**
+     * Always transcoded to MP3 at the configured bitrate; the token rides in the query.
+     *
+     * Jellyfin 12.4 serves a finished transcode again to the same device and play session,
+     * whatever track or bitrate the request names. Hence one play session per track and bitrate.
+     */
     override suspend fun resolveStreamUrl(trackId: String): String {
         val s = signedIn()
-        return "$baseUrl/Audio/${trackId.encodeURLParameter()}/stream.mp3" +
-            "?audioCodec=mp3&audioBitRate=${bitrateKbps() * 1000}&deviceId=$deviceId&ApiKey=${s.token.encodeURLParameter()}"
+        val kbps = bitrateKbps()
+        val track = trackId.encodeURLParameter()
+        return "$baseUrl/Audio/$track/stream.mp3?audioCodec=mp3&audioBitRate=${kbps * 1000}" +
+            "&deviceId=$deviceId&playSessionId=$track-$kbps&ApiKey=${s.token.encodeURLParameter()}"
     }
 
     /** Throws unless the server answered with audio: an error body must never be cached as a track. */

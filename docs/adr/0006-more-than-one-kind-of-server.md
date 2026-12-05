@@ -32,7 +32,9 @@ needs: a sign-in check and a Stream URL.
   HTTPS, and gets a token back. The token is kept in memory only. The README must say this when
   the selector ships.
 - **Always transcode to MP3**, as with Subsonic, at the same bitrate setting. One format keeps
-  the rolling cache and the player simple.
+  the rolling cache and the player simple. Jellyfin serves a finished transcode again to the
+  same device and play session whatever bitrate the request names, so the Stream URL names one
+  play session per track and bitrate.
 - **Ids are opaque and per server.** Changing the server kind is changing the server: the
   metadata cache and the rolling cache are keyed by ids the new server does not know.
 

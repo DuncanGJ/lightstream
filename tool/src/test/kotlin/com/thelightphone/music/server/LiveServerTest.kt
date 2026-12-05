@@ -38,13 +38,18 @@ class LiveServerTest {
 
     @Test
     fun `a Jellyfin server serves the whole walk`() {
-        targets("LS_LIVE_JELLYFIN").forEach { (url, user, pass) -> walk(url, JellyfinClient(url, user, pass, http)) }
+        targets("LS_LIVE_JELLYFIN").forEach { (url, user, pass) ->
+            val (trackId, bytes) = walk(url, JellyfinClient(url, user, pass, http))
+            val smaller = runBlocking { JellyfinClient(url, user, pass, http) { 64 }.trackBytes(trackId) }
+            assertTrue(smaller.size < bytes / 2, "$url: 64 kbps after 256 kbps is ${smaller.size} bytes, was $bytes")
+        }
     }
 
     private fun targets(variable: String): List<List<String>> =
         System.getenv(variable).orEmpty().split(' ').filter { it.isNotBlank() }.map { it.split('|') }
 
-    private fun walk(name: String, server: MusicServer) = runBlocking {
+    /** Returns the id of the track it fetched and the size of its audio. */
+    private fun walk(name: String, server: MusicServer): Pair<String, Int> = runBlocking {
         assertNull(server.pingError(), "$name: sign-in")
 
         assertTrue(server.getArtists().isNotEmpty(), "$name: artists")
@@ -63,7 +68,9 @@ class LiveServerTest {
 
         assertEquals(5, server.getSongs(offset = 0, count = 5).size, "$name: a page of songs")
         assertTrue(server.search(track.title).tracks.isNotEmpty(), "$name: search for ${track.title}")
-        server.getPlaylists().firstOrNull()?.let { server.getPlaylistTracks(it.id) }
+        server.getPlaylists().firstOrNull { it.songCount > 0 }?.let {
+            assertTrue(server.getPlaylistTracks(it.id).isNotEmpty(), "$name: tracks of playlist ${it.name}")
+        }
 
         track.coverArt?.let { cover ->
             val bytes = assertNotNull(server.coverBytes(cover, 240), "$name: cover")
@@ -73,6 +80,7 @@ class LiveServerTest {
         assertTrue(audio.size > 20_000, "$name: audio of ${track.title} is ${audio.size} bytes")
         assertTrue(audio.looksLikeMp3(), "$name: audio is MP3")
         println("$name ok: ${album.name} / ${track.title}, ${audio.size} bytes, cover=${track.coverArt != null}")
+        track.id to audio.size
     }
 
     /** An ID3 tag or an MPEG frame sync at the start. */

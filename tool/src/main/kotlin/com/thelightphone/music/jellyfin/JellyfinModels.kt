@@ -7,8 +7,7 @@ import com.thelightphone.music.model.Track
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-// The Jellyfin wire shape, only the fields the tool reads. Jellyfin names its JSON fields in
-// PascalCase.
+// The Jellyfin wire shape, only the fields the tool reads.
 
 @Serializable
 internal data class JfAuthResult(
@@ -58,6 +57,7 @@ internal data class JfItem(
         songCount = childCount ?: 0,
     )
 
+    /** The cover is the album's picture when it has one, else the track's own embedded picture. */
     fun toTrack() = Track(
         id = id,
         title = name,
@@ -66,7 +66,6 @@ internal data class JfItem(
         albumId = albumId,
         trackNumber = indexNumber,
         durationSec = runTimeTicks?.let { (it / TICKS_PER_SECOND).toInt() },
-        // The album's picture when it has one, else the track's own embedded picture.
         coverArt = albumId?.takeIf { albumPrimaryImageTag != null } ?: id.takeIf { "Primary" in imageTags },
     )
 
