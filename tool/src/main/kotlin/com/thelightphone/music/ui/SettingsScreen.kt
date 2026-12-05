@@ -41,10 +41,7 @@ class SettingsViewModel(
     val pass: StateFlow<String> = _pass.asStateFlow()
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status.asStateFlow()
-    private val _flashMs = MutableStateFlow(SettingsStore.DEFAULT_QUEUED_FLASH_MS)
-    val flashMs: StateFlow<Long> = _flashMs.asStateFlow()
 
-    // --- dev/debug tunables ----------------------------------------------------
     // Declared BEFORE init: the load coroutine can run eagerly (Main.immediate / test
     // dispatchers), and a `val` below the init block would still be null when it writes.
     private val _tunables = MutableStateFlow(Tunables())
@@ -59,28 +56,13 @@ class SettingsViewModel(
                 _user.value = it.username
                 _pass.value = it.password
             }
-            _flashMs.value = settings.loadQueuedFlashMs()
             _tunables.value = settings.loadTunables()
             _cacheUsage.value = app.session.value?.trackCache?.usage()
         }
     }
 
-    fun setFlashMs(raw: String) {
-        val ms = raw.trim().toLongOrNull()?.coerceIn(100L, 5_000L) ?: return
-        _flashMs.value = ms
-        viewModelScope.launch { app.setQueuedFlashMs(ms) }
-    }
-
     fun setCacheBudgetMb(raw: String) {
         raw.trim().toIntOrNull()?.coerceIn(50, 20_000)?.let { update(_tunables.value.copy(cacheBudgetMb = it)) }
-    }
-
-    fun setPrefetchDepth(raw: String) {
-        raw.trim().toIntOrNull()?.coerceIn(0, 100)?.let { update(_tunables.value.copy(prefetchDepth = it)) }
-    }
-
-    fun setBitrateKbps(raw: String) {
-        raw.trim().toIntOrNull()?.coerceIn(32, 1_024)?.let { update(_tunables.value.copy(streamBitrateKbps = it)) }
     }
 
     fun refreshUsage() {
@@ -136,7 +118,6 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
         val user by viewModel.user.collectAsState()
         val pass by viewModel.pass.collectAsState()
         val status by viewModel.status.collectAsState()
-        val flashMs by viewModel.flashMs.collectAsState()
         val tunables by viewModel.tunables.collectAsState()
         val cacheUsage by viewModel.cacheUsage.collectAsState()
 
@@ -171,32 +152,11 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
                     onResult = { viewModel.setPass(it) },
                 )
                 TextEntryField(
-                    label = "Queued flash (ms)",
-                    value = flashMs.toString(),
-                    placeholder = SettingsStore.DEFAULT_QUEUED_FLASH_MS.toString(),
-                    modifier = Modifier.padding(top = 16.dp),
-                    onResult = { viewModel.setFlashMs(it) },
-                )
-                TextEntryField(
-                    label = "Cache budget (MB)",
+                    label = "Cache size (MB)",
                     value = tunables.cacheBudgetMb.toString(),
                     placeholder = Tunables().cacheBudgetMb.toString(),
                     modifier = Modifier.padding(top = 16.dp),
                     onResult = { viewModel.setCacheBudgetMb(it) },
-                )
-                TextEntryField(
-                    label = "Prefetch depth (tracks)",
-                    value = tunables.prefetchDepth.toString(),
-                    placeholder = Tunables().prefetchDepth.toString(),
-                    modifier = Modifier.padding(top = 16.dp),
-                    onResult = { viewModel.setPrefetchDepth(it) },
-                )
-                TextEntryField(
-                    label = "Stream bitrate (kbps)",
-                    value = tunables.streamBitrateKbps.toString(),
-                    placeholder = Tunables().streamBitrateKbps.toString(),
-                    modifier = Modifier.padding(top = 16.dp),
-                    onResult = { viewModel.setBitrateKbps(it) },
                 )
                 LightText(
                     text = "Save",
@@ -209,13 +169,13 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
                     LightText(text = it, variant = LightTextVariant.Detail, lighten = true)
                 }
 
-                SectionHeader("Cache (debug)")
+                SectionHeader("Cache")
                 val usage = cacheUsage
                 LightText(
                     text = if (usage == null) {
-                        "Audio cache: — (tap to refresh)"
+                        "Using — of ${tunables.cacheBudgetMb} MB"
                     } else {
-                        "Audio cache: ${usage.bytes / (1024 * 1024)} MB · ${usage.tracks} tracks (tap to refresh)"
+                        "Using ${usage.bytes / (1024 * 1024)} MB of ${tunables.cacheBudgetMb} · ${usage.tracks} tracks"
                     },
                     variant = LightTextVariant.Detail,
                     lighten = true,
