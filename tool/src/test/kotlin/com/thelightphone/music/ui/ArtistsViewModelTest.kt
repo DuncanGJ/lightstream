@@ -22,25 +22,28 @@ import kotlin.test.assertTrue
 private const val CACHED_SINGLE_ALBUM =
     """[{"id":"al-Only","name":"Only","artist":null,"artistId":null,"year":null,"songCount":1}]"""
 
-/** A library whose server reports [albumNames] for the artist; offline throws instead. */
-private fun library(
-    dao: FakeMetadataDao = FakeMetadataDao(),
-    offline: Boolean = false,
-    vararg albumNames: String,
-): LibraryRepository {
-    val albums = albumNames.map { Album("al-$it", it, null, null, null, songCount = 1) }
-    val client = FakeLibraryServer(offline = offline, artistAlbums = albums)
-    return LibraryRepository(client, dao, now = { 42L })
-}
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class ArtistsViewModelTest {
 
     private val artist = Artist("ar1", "X", albumCount = 0)
 
+    // Main and the repository share one dispatcher, so no load is still running when Main is reset.
+    private val dispatcher = UnconfinedTestDispatcher()
+
+    /** A library whose server reports [albumNames] for the artist; offline throws instead. */
+    private fun library(
+        dao: FakeMetadataDao = FakeMetadataDao(),
+        offline: Boolean = false,
+        vararg albumNames: String,
+    ): LibraryRepository {
+        val albums = albumNames.map { Album("al-$it", it, null, null, null, songCount = 1) }
+        val client = FakeLibraryServer(offline = offline, artistAlbums = albums)
+        return LibraryRepository(client, dao, now = { 42L }, io = dispatcher)
+    }
+
     @BeforeTest
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setMain(dispatcher)
     }
 
     @AfterTest
