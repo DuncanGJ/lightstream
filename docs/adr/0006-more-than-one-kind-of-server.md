@@ -21,8 +21,11 @@ needs: a sign-in check and a Stream URL.
 - **Subsonic**: Navidrome, Gonic, Airsonic-Advanced, Ampache, Funkwhale, LMS, Nextcloud Music
   and any other server with the Subsonic or OpenSubsonic API. Navidrome is the development
   server. Gonic 0.23 and Airsonic-Advanced pass the same walk (`LiveServerTest`). The client
-  names protocol version 1.13.0 because Airsonic-Advanced refuses 1.16.1. The others are not yet
-  checked.
+  names protocol version 1.13.0 because Airsonic-Advanced refuses 1.16.1. LMS 3.83.1 (Lightweight
+  Music Server, `epoupon/lms`) passes the walk with no change to the client. It refuses the
+  account password over the Subsonic API and wants an API key the user makes in its web page. The
+  key works as the password in the salted token, so the sign-in stays the same and the key itself
+  is never sent. The others are not yet checked.
 - **Jellyfin**: checked against Jellyfin 12.4.
 
 ## Decisions
