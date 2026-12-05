@@ -24,7 +24,11 @@ plays what you pick.
 
 - A Light Phone III on a LightOS version that runs SDK tools.
 - A server that speaks the Subsonic API, or a Jellyfin server. You choose which in Settings, under
-  Server type. LightStream is developed against Navidrome.
+  Server type. LightStream is developed against Navidrome and is also checked against Gonic,
+  Airsonic-Advanced and [LMS](https://github.com/epoupon/lms) (Lightweight Music Server).
+- For LMS, an API key in place of your password. LMS refuses your account password over the
+  Subsonic API. Make a key in the LMS web page, in your settings under Subsonic API, and enter it
+  in LightStream as the password.
 - An `https://` address for that server that the phone can reach. Plain `http://` servers are not
   supported. An address typed without a scheme is treated as `https://`.
 
