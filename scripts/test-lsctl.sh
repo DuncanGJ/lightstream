@@ -6,7 +6,7 @@ xml=$(mktemp)
 trap 'rm -f "$xml"' EXIT
 
 "$here/lsctl" --help > /dev/null || { echo "FAIL: --help"; exit 1; }
-for c in doctor install launch dump tap back wake swipe wait screenshot logs cleanup; do
+for c in doctor install launch dump tap back media wake swipe wait screenshot logs cleanup; do
     "$here/lsctl" "$c" --help | grep -q "^Usage: scripts/lsctl $c" || { echo "FAIL: $c --help"; exit 1; }
 done
 
