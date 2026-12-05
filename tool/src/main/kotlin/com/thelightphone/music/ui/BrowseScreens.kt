@@ -28,6 +28,7 @@ import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.lightClickable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,6 +42,16 @@ sealed interface ArtistDestination {
     data class Albums(val artist: Artist) : ArtistDestination
 }
 
+/**
+ * Collects into [into]. [loaded] turns true at the first value, or when the flow ends without one
+ * (offline with nothing cached), so a screen can tell "still loading" from "empty".
+ */
+private suspend fun <T> Flow<T>.collectInto(into: MutableStateFlow<T>, loaded: MutableStateFlow<Boolean>) =
+    onCompletion { loaded.value = true }.collect {
+        into.value = it
+        loaded.value = true
+    }
+
 class ArtistsViewModel(private val library: LibraryRepository) : LightViewModel<Unit>() {
     private val _artists = MutableStateFlow<List<Artist>>(emptyList())
     val artists: StateFlow<List<Artist>> = _artists.asStateFlow()
@@ -51,12 +62,7 @@ class ArtistsViewModel(private val library: LibraryRepository) : LightViewModel<
 
     init {
         viewModelScope.launch {
-            library.artists()
-                .onCompletion { _loaded.value = true }
-                .collect {
-                    _artists.value = it
-                    _loaded.value = true
-                }
+            library.artists().collectInto(_artists, _loaded)
         }
     }
 
@@ -108,10 +114,10 @@ class ArtistsScreen(sealedActivity: SealedLightActivity) :
             onSearch = { openTextEntry("Filter Artists", filter) { viewModel.setFilter(it) } },
             onOpenNowPlaying = { navigateTo({ NowPlayingScreen(it) }) },
         ) {
-            if (!loaded) {
-                LightText("Loading…", variant = LightTextVariant.Copy, lighten = true, modifier = Modifier.padding(vertical = 16.dp))
-            } else {
-                LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                !loaded -> StatusLine("Loading…")
+                shown.isEmpty() -> StatusLine("No artists.")
+                else -> LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
                     items(shown) { artist ->
                         LightText(
                             text = artist.name,
@@ -134,13 +140,15 @@ class AlbumListViewModel(
 ) : LightViewModel<Unit>() {
     private val _albums = MutableStateFlow<List<Album>>(emptyList())
     val albums: StateFlow<List<Album>> = _albums.asStateFlow()
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
     private val _filter = MutableStateFlow("")
     val filter: StateFlow<String> = _filter.asStateFlow()
 
     init {
         viewModelScope.launch {
             val albums = if (artistId == null) library.albums() else library.artistAlbums(artistId)
-            albums.collect { _albums.value = it }
+            albums.collectInto(_albums, _loaded)
         }
     }
 
@@ -163,6 +171,7 @@ class AlbumListScreen(
     @Composable
     override fun Content() {
         val albums by viewModel.albums.collectAsState()
+        val loaded by viewModel.loaded.collectAsState()
         val filter by viewModel.filter.collectAsState()
         val shown = if (filter.isBlank()) albums else albums.filter { it.name.contains(filter, ignoreCase = true) }
 
@@ -172,7 +181,8 @@ class AlbumListScreen(
             onSearch = { openTextEntry("Filter Albums", filter) { viewModel.setFilter(it) } },
             onOpenNowPlaying = { navigateTo({ NowPlayingScreen(it) }) },
         ) {
-            LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (!loaded) StatusLine("Loading…") else if (shown.isEmpty()) StatusLine("No albums.")
+            else LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
                 items(shown) { album ->
                     Column(
                         modifier = Modifier
@@ -202,6 +212,8 @@ class TrackListViewModel(
 ) : LightViewModel<Unit>() {
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
     val tracks: StateFlow<List<Track>> = _tracks.asStateFlow()
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -209,7 +221,7 @@ class TrackListViewModel(
                 is TrackListRequest.Album -> library.albumTracks(request.id)
                 is TrackListRequest.PlaylistTracks -> library.playlistTracks(request.id)
             }
-            flow.collect { _tracks.value = it }
+            flow.collectInto(_tracks, _loaded)
         }
     }
 
@@ -236,13 +248,15 @@ class TrackListScreen(
     @Composable
     override fun Content() {
         val tracks by viewModel.tracks.collectAsState()
+        val loaded by viewModel.loaded.collectAsState()
 
         MusicScaffold(
             title = title,
             onBack = { goBack() },
             onOpenNowPlaying = { navigateTo({ NowPlayingScreen(it) }) },
         ) {
-            LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (!loaded) StatusLine("Loading…") else if (tracks.isEmpty()) StatusLine("No songs.")
+            else LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
                 itemsIndexed(tracks) { index, track ->
                     TrackRow(
                         track = track,
@@ -258,9 +272,11 @@ class TrackListScreen(
 class PlaylistsViewModel(library: LibraryRepository) : LightViewModel<Unit>() {
     private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
     init {
-        viewModelScope.launch { library.playlists().collect { _playlists.value = it } }
+        viewModelScope.launch { library.playlists().collectInto(_playlists, _loaded) }
     }
 }
 
@@ -277,13 +293,15 @@ class PlaylistsScreen(sealedActivity: SealedLightActivity) :
     @Composable
     override fun Content() {
         val playlists by viewModel.playlists.collectAsState()
+        val loaded by viewModel.loaded.collectAsState()
 
         MusicScaffold(
             title = "Playlists",
             onBack = { goBack() },
             onOpenNowPlaying = { navigateTo({ NowPlayingScreen(it) }) },
         ) {
-            LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (!loaded) StatusLine("Loading…") else if (playlists.isEmpty()) StatusLine("No playlists.")
+            else LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
                 items(playlists) { playlist ->
                     LightText(
                         text = playlist.name,
