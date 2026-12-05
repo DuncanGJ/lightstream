@@ -60,9 +60,18 @@ class ArtistsViewModel(private val library: LibraryRepository) : LightViewModel<
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
+    // The albums each artist's download state is read from: one cached list, not a call per row.
+    private val _albumsByArtist = MutableStateFlow<Map<String, List<Album>>>(emptyMap())
+    val albumsByArtist: StateFlow<Map<String, List<Album>>> = _albumsByArtist.asStateFlow()
+
     init {
         viewModelScope.launch {
             library.artists().collectInto(_artists, _loaded)
+        }
+        viewModelScope.launch {
+            library.albums().collect { all ->
+                _albumsByArtist.value = all.filter { it.artistId != null }.groupBy { it.artistId!! }
+            }
         }
     }
 
@@ -93,6 +102,8 @@ class ArtistsScreen(sealedActivity: SealedLightActivity) :
         val artists by viewModel.artists.collectAsState()
         val filter by viewModel.filter.collectAsState()
         val loaded by viewModel.loaded.collectAsState()
+        val albumsByArtist by viewModel.albumsByArtist.collectAsState()
+        val groupPins by MusicApp.groupPins.collectAsState()
         val scope = rememberCoroutineScope()
         val shown = if (filter.isBlank()) artists else artists.filter { it.name.contains(filter, ignoreCase = true) }
 
@@ -119,14 +130,16 @@ class ArtistsScreen(sealedActivity: SealedLightActivity) :
                 shown.isEmpty() -> StatusLine("No artists.")
                 else -> LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
                     items(shown) { artist ->
-                        LightText(
-                            text = artist.name,
-                            variant = LightTextVariant.Subheading,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .lightClickable { openArtist(artist) }
-                                .padding(vertical = 12.dp),
-                        )
+                        val albums = albumsByArtist[artist.id].orEmpty()
+                        SwipeRow(
+                            key = "artist/${artist.id}",
+                            state = groupPins.artist(artist, albums),
+                            onPin = { MusicApp.pinArtist(artist) },
+                            onUnpin = { MusicApp.unpinAlbums(albums) },
+                            onClick = { openArtist(artist) },
+                        ) {
+                            LightText(artist.name, variant = LightTextVariant.Subheading)
+                        }
                     }
                 }
             }
@@ -173,6 +186,7 @@ class AlbumListScreen(
         val albums by viewModel.albums.collectAsState()
         val loaded by viewModel.loaded.collectAsState()
         val filter by viewModel.filter.collectAsState()
+        val groupPins by MusicApp.groupPins.collectAsState()
         val shown = if (filter.isBlank()) albums else albums.filter { it.name.contains(filter, ignoreCase = true) }
 
         MusicScaffold(
@@ -184,14 +198,17 @@ class AlbumListScreen(
             if (!loaded) StatusLine("Loading…") else if (shown.isEmpty()) StatusLine("No albums.")
             else LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
                 items(shown) { album ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .lightClickable { navigateTo({ TrackListScreen(it, album.name, TrackListRequest.Album(album.id)) }) }
-                            .padding(vertical = 12.dp),
+                    SwipeRow(
+                        key = "album/${album.id}",
+                        state = groupPins.album(album),
+                        onPin = { MusicApp.pinAlbum(album) },
+                        onUnpin = { MusicApp.unpinAlbums(listOf(album)) },
+                        onClick = { navigateTo({ TrackListScreen(it, album.name, TrackListRequest.Album(album.id)) }) },
                     ) {
-                        LightText(album.name, variant = LightTextVariant.Copy, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        album.artist?.let { LightText(it, variant = LightTextVariant.Detail, lighten = true) }
+                        Column {
+                            LightText(album.name, variant = LightTextVariant.Copy, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            album.artist?.let { LightText(it, variant = LightTextVariant.Detail, lighten = true) }
+                        }
                     }
                 }
             }

@@ -6,6 +6,7 @@ import com.thelightphone.music.cache.CacheDatabase
 import com.thelightphone.music.cache.MetadataDatabase
 import com.thelightphone.music.cache.TrackCache
 import com.thelightphone.music.jellyfin.JellyfinClient
+import com.thelightphone.music.downloads.Downloads
 import com.thelightphone.music.library.LibraryRepository
 import com.thelightphone.music.playback.AudioSource
 import com.thelightphone.music.playback.LightAudioPlaybackController
@@ -104,7 +105,8 @@ class SessionController(
             resolveRemote = { AudioSource.Remote(client.resolveStreamUrl(it)) },
         )
         val art = AlbumArt(client, artDir, AndroidArtCodec)
-        val session = Session(client, LibraryRepository(client, metadataDb.metadataDao()), player, cache, art)
+        val library = LibraryRepository(client, metadataDb.metadataDao())
+        val session = Session(client, library, player, cache, Downloads(cache, library, scope), art)
         _session.value = session
         warmArtWith(session)
         return session

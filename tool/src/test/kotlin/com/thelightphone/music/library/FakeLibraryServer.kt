@@ -15,8 +15,11 @@ class FakeLibraryServer(
     private val albums: List<Album> = emptyList(),
     private val searchResults: SearchResults = SearchResults(emptyList(), emptyList(), emptyList()),
     private val songs: List<Track> = emptyList(),
+    private val albumTracks: Map<String, List<Track>> = emptyMap(),
 ) : LibraryServer {
     var albumPageRequests = 0
+        private set
+    var albumTrackRequests = 0
         private set
 
     private fun <T> answer(value: T): T = if (offline) throw IOException("offline") else value
@@ -27,7 +30,10 @@ class FakeLibraryServer(
         return answer(albums.drop(offset).take(size))
     }
     override suspend fun getArtistAlbums(artistId: String) = answer(artistAlbums)
-    override suspend fun getAlbumTracks(albumId: String) = answer(emptyList<Track>())
+    override suspend fun getAlbumTracks(albumId: String): List<Track> {
+        albumTrackRequests++
+        return answer(albumTracks[albumId].orEmpty())
+    }
     override suspend fun getPlaylists() = answer(emptyList<Playlist>())
     override suspend fun getPlaylistTracks(playlistId: String) = answer(emptyList<Track>())
     override suspend fun search(query: String) = answer(searchResults)
