@@ -97,8 +97,8 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
                 )
                 Spacer(Modifier.height(8.dp))
                 LightText(t.title, variant = LightTextVariant.Subheading, lighten = stopped, maxLines = 1, overflow = TextOverflow.Ellipsis, align = TextAlign.Center)
-                // A failure message takes the place of the artist and album lines, which keep
-                // their room, so the art and the controls sit where they do in every other state.
+                // A failure message replaces the artist and album lines, which keep their space so
+                // the art and the controls do not move.
                 val error = playback.error
                 Box(contentAlignment = Alignment.Center) {
                     Column(
@@ -122,7 +122,6 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
                         colors = LightThemeTokens.colors,
                         progress = if (duration > 0) playback.positionMs.toFloat() / duration else 0f,
                         onValueChange = { fraction -> player.seekTo((fraction * duration).toInt()) },
-                        // Shorter than the SDK's default touch height: the room goes to the art.
                         modifier = Modifier.height(SCRUBBER_HEIGHT),
                     )
                 }
@@ -221,8 +220,10 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
     }
 }
 
-/** Transport icon sizes in SDK grid units (SDK default is 2; the play button was 3). */
+/** Shorter than the SDK's default touch height, so the art gets the room. */
 private val SCRUBBER_HEIGHT = 32.dp
+
+/** Transport icon sizes in SDK grid units (SDK default is 2; the play button was 3). */
 private const val TRANSPORT_ICON = 1.5f
 private const val PLAY_ICON = 2.25f
 
