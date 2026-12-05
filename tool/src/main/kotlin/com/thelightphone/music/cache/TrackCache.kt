@@ -3,11 +3,19 @@ package com.thelightphone.music.cache
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.playback.RollingCache
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 data class CacheUsage(val bytes: Long, val tracks: Int)
+
+/** Where a track stands as a pinned download (CONTEXT.md). */
+enum class PinState { NotDownloaded, Downloading, Downloaded }
 
 /** Where the [TrackCache] downloads from: a `MusicServer` in production (ADR-0006). */
 fun interface TrackServer {
@@ -18,8 +26,11 @@ fun interface TrackServer {
 /**
  * The rolling cache (CONTEXT.md): transcoded audio kept on disk under an LRU budget. Playback
  * resolves a track to a local file when cached; [prefetch] fills the upcoming queue window one
- * track at a time (rolling, cancellable) so it never bursts a big download. beets/Navidrome own
- * the library — this is opportunistic and evictable, never pinned offline.
+ * track at a time (rolling, cancellable) so it never bursts a big download.
+ *
+ * It also holds the pinned downloads (ADR-0007): copies the person asked for with [pin]. They sit
+ * in the same folder and index, so playback finds both kinds the same way, but the budget,
+ * eviction, [usage] and [clear] see only the unpinned rows.
  */
 class TrackCache(
     private val dao: CacheDao,
@@ -28,6 +39,17 @@ class TrackCache(
     private val budgetBytes: () -> Long = { DEFAULT_BUDGET_BYTES }, // supplier: Settings-tunable live
     private val now: () -> Long = { System.currentTimeMillis() }, // injectable for deterministic LRU tests
 ) : RollingCache {
+    /**
+     * Tracks whose pin was asked for and has not failed. A finished pin stays here, so a track
+     * never reads as not downloaded between the end of its download and the index reporting it.
+     */
+    private val pinAsked = MutableStateFlow(emptySet<String>())
+
+    /** The state of every track that is not [PinState.NotDownloaded]. */
+    val pinStates: Flow<Map<String, PinState>> = combine(dao.pinnedIds(), pinAsked) { pinned, asked ->
+        asked.associateWith { PinState.Downloading } + pinned.associateWith { PinState.Downloaded }
+    }
+
     init {
         dir.mkdirs()
     }
@@ -58,30 +80,60 @@ class TrackCache(
         }
     }
 
-    private suspend fun download(trackId: String) {
+    /**
+     * Keep [trackId] until [unpin]: download it unless a copy is already cached, then mark it.
+     * Throws what the download threw, and then the track is as it was before the call.
+     */
+    suspend fun pin(trackId: String) = withContext(Dispatchers.IO) {
+        pinAsked.update { it + trackId }
+        try {
+            if (localPath(trackId) == null) download(trackId, pinned = true)
+            dao.pin(trackId)
+        } catch (e: Throwable) {
+            pinAsked.update { it - trackId }
+            throw e
+        }
+    }
+
+    /** Delete the pinned copy of [trackId]. It does not go back to being a rolling copy. */
+    suspend fun unpin(trackId: String) = withContext(Dispatchers.IO) {
+        pinAsked.update { it - trackId }
+        val entry = dao.get(trackId) ?: return@withContext
+        File(entry.path).delete()
+        dao.deleteById(trackId)
+    }
+
+    /** Writes beside the target and renames, so a failed write never leaves half a track. */
+    private suspend fun download(trackId: String, pinned: Boolean = false) {
         val bytes = server.trackBytes(trackId)
         val file = File(dir, "$trackId.mp3")
-        file.writeBytes(bytes)
-        dao.upsert(CachedTrackEntity(trackId, file.absolutePath, bytes.size.toLong(), now()))
+        val part = File.createTempFile("download", ".part", dir)
+        try {
+            part.writeBytes(bytes)
+            if (!part.renameTo(file)) throw IOException("could not save track $trackId")
+        } finally {
+            part.delete()
+        }
+        dao.insertIfAbsent(CachedTrackEntity(trackId, file.absolutePath, bytes.size.toLong(), now(), pinned))
         evictIfNeeded()
     }
 
-    /** Current cache footprint, for the Settings readout. */
+    /** The rolling copies' footprint, for the Settings readout. Pinned downloads are not counted. */
     suspend fun usage(): CacheUsage = withContext(Dispatchers.IO) {
-        CacheUsage(bytes = dao.totalBytes() ?: 0L, tracks = dao.count())
+        CacheUsage(bytes = dao.rollingBytes() ?: 0L, tracks = dao.rollingCount())
     }
 
-    /** Delete every cached file and index row (dev/debug reset). */
+    /** Delete every rolling copy and its index row. Pinned downloads stay. */
     suspend fun clear() = withContext(Dispatchers.IO) {
-        dao.all().forEach { File(it.path).delete() }
-        dao.clearAll()
+        dao.rollingLruOrder().forEach { File(it.path).delete() }
+        dao.clearRolling()
     }
 
     private suspend fun evictIfNeeded() {
         val budget = budgetBytes()
-        var total = dao.totalBytes() ?: 0L
+        var total = dao.rollingBytes() ?: 0L
         if (total <= budget) return
-        for (entry in dao.lruOrder()) {
+        for (entry in dao.rollingLruOrder()) {
             if (total <= budget) break
             File(entry.path).delete()
             dao.deleteById(entry.trackId)
