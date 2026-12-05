@@ -49,14 +49,14 @@ promise that an album is there before a flight. CONTEXT.md named the missing pie
 - An open row shows its actions at its start, and the title moves right to make room. There is
   no divider. The + (Play Next) stays where it was and works.
 - Not downloaded: a download arrow. Tapping it starts the pin and closes the row.
-- Downloaded: the downloaded arrow, then a close icon. Tapping the close icon removes the copy
-  and closes the row. `LightIcons` has no check mark, so the SDK's downloaded arrow stands for it.
+- Downloaded: a check mark, then a close icon. Tapping the close icon removes the copy
+  and closes the row. `LightIcons` has no check mark, so the tool draws one.
 - Downloading: the row does not open. There is nothing to do until the download ends. Cancelling
   is not offered.
 - A tap on the title of an open row closes it and does not play. A closed row plays on tap, as
   before.
 - One row is open at a time. Opening another closes the first, and leaving the screen closes it.
-- At rest, a downloaded row shows the downloaded arrow before the +, and a downloading row shows
+- At rest, a downloaded row shows the check mark before the +, and a downloading row shows
   an ellipsis there.
 - The gesture is `pointerInput` with `detectHorizontalDragGestures`. The plugin's blocked list
   does not name it, and the SDK's own components use `pointerInput`.

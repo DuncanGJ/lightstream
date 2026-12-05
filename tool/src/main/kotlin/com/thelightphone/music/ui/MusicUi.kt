@@ -6,6 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
@@ -137,7 +143,7 @@ private const val PIN_FAILED_MS = 3000L
  * row's download actions (ADR-0007) at its start, and the title moves right to make room, so
  * nothing is drawn between them. A swipe left or a tap on the title closes the row; that tap does
  * not play. A row that is downloading does not open. At rest the row shows its [pinState] before
- * the +. `LightIcons` has no check mark: the downloaded arrow stands for it.
+ * the +.
  */
 @Composable
 fun TrackRow(
@@ -200,11 +206,7 @@ fun TrackRow(
             )
         }
         if (open && pinState == PinState.Downloaded) {
-            LightIcon(
-                icon = LightIcons.DOWNLOADED_ARROW,
-                contentDescription = "downloaded",
-                modifier = Modifier.padding(end = 16.dp),
-            )
+            CheckMark(Modifier.padding(end = 16.dp))
             LightIcon(
                 icon = LightIcons.CLOSE,
                 contentDescription = "remove download",
@@ -226,10 +228,11 @@ fun TrackRow(
                 .weight(1f)
                 .lightClickable(onClick = { if (open) openTrackId = null else onPlay() }),
         )
-        if (!open && pinState != PinState.NotDownloaded) {
+        if (!open && pinState == PinState.Downloaded) CheckMark(Modifier.padding(start = 16.dp))
+        if (!open && pinState == PinState.Downloading) {
             LightIcon(
-                icon = if (pinState == PinState.Downloaded) LightIcons.DOWNLOADED_ARROW else LightIcons.ELLIPSES,
-                contentDescription = if (pinState == PinState.Downloaded) "downloaded" else "downloading",
+                icon = LightIcons.ELLIPSES,
+                contentDescription = "downloading",
                 modifier = Modifier.padding(start = 16.dp),
             )
         }
@@ -306,3 +309,18 @@ fun SimpleLightScreen<*>.openTextEntry(
         if (it is LightTextEditResult.Submitted) onResult(it.text)
     }
 }
+
+/** Marks a downloaded track. The SDK icon set has no check mark, so this one is drawn. */
+@Composable
+private fun CheckMark(modifier: Modifier = Modifier) {
+    val color = LightThemeTokens.colors.content
+    Canvas(modifier.size(CHECK_SIZE).semantics { contentDescription = "downloaded" }) {
+        val stroke = CHECK_STROKE.toPx()
+        val turn = Offset(size.width * 0.4f, size.height * 0.75f)
+        drawLine(color, Offset(size.width * 0.15f, size.height * 0.5f), turn, stroke, StrokeCap.Square)
+        drawLine(color, turn, Offset(size.width * 0.85f, size.height * 0.25f), stroke, StrokeCap.Square)
+    }
+}
+
+private val CHECK_SIZE = 24.dp
+private val CHECK_STROKE = 2.dp
