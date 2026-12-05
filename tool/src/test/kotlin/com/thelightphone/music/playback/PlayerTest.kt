@@ -228,6 +228,120 @@ class PlayerTest {
     }
 
     @Test
+    fun `a slow track change does not overtake the one made after it`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"), track("a3"), track("a4"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        val firstHold = CompletableDeferred<Unit>().also { f.cache.hold = it }
+
+        f.player.skipNext()
+        awaitUntil("first skip") { f.player.current.value?.id == "a2" }
+        f.cache.hold = null // the second change resolves at once
+        val prefetched = f.cache.prefetchRequests.size
+        f.player.skipNext()
+        awaitUntil("second skip handed over") { f.controller.nowPlayingId() == "a3" }
+        firstHold.complete(Unit)
+        delay(100) // give the first change's window a chance to (wrongly) arrive
+
+        assertEquals("a3", f.controller.nowPlayingId(), "the player holds the newer track's window")
+        assertEquals("a3", f.player.current.value?.id, "the title agrees with what sounds")
+        assertEquals(2, f.controller.windows.size, "the overtaken window never reaches the player")
+        assertEquals(listOf("a4"), f.player.upcomingIds())
+        assertTrue(f.cache.prefetchRequests.size > prefetched, "prefetch runs for the track that won")
+        f.controller.setPosition(2_000)
+        awaitUntil("the new track's own time") { f.player.state.value.positionMs == 2_000 }
+        f.player.release()
+    }
+
+    @Test
+    fun `a track change overtaken while it resolves is never handed over`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"), track("a3"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        f.controller.setPosition(23_000)
+        val firstHold = CompletableDeferred<Unit>().also { f.cache.hold = it }
+
+        f.player.skipNext()
+        awaitUntil("first skip") { f.player.current.value?.id == "a2" }
+        val secondHold = CompletableDeferred<Unit>().also { f.cache.hold = it }
+        f.player.skipNext()
+        awaitUntil("second skip") { f.player.current.value?.id == "a3" }
+        f.cache.hold = null
+        firstHold.complete(Unit) // the older change finishes resolving first
+        delay(100)
+
+        assertEquals(1, f.controller.windows.size, "a2 is no longer current, so its window is not played")
+        assertEquals(0, f.player.state.value.positionMs, "a1 still sounds; its time is not a3's")
+
+        secondHold.complete(Unit)
+        awaitUntil("handed over") { f.controller.nowPlayingId() == "a3" }
+        assertEquals("a3", f.player.current.value?.id)
+        f.controller.setPosition(2_000)
+        awaitUntil("the new track's own time") { f.player.state.value.positionMs == 2_000 }
+        f.player.release()
+    }
+
+    @Test
+    fun `the old track ending during a track change does not move past the chosen track`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"), track("a3"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        val hold = CompletableDeferred<Unit>().also { f.cache.hold = it }
+
+        f.player.skipNext()
+        awaitUntil("skipped") { f.player.current.value?.id == "a2" }
+        f.controller.completeCurrent() // a1 ends in the window that is about to be replaced
+        delay(100)
+        hold.complete(Unit)
+
+        awaitUntil("handed over") { f.controller.windows.size == 2 }
+        assertEquals("a2", f.controller.nowPlayingId())
+        assertEquals("a2", f.player.current.value?.id, "the title agrees with what sounds")
+        f.player.release()
+    }
+
+    @Test
+    fun `the old window ending during a track change does not end the queue`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        f.player.skipNext()
+        awaitUntil("on the last track") { f.controller.nowPlayingId() == "a2" }
+        val hold = CompletableDeferred<Unit>().also { f.cache.hold = it }
+
+        f.player.skipPrevious()
+        awaitUntil("stepped back") { f.player.current.value?.id == "a1" }
+        f.controller.completeCurrent() // a2 ends, and with it the window that is about to be replaced
+        delay(100)
+        hold.complete(Unit)
+
+        awaitUntil("handed over") { f.controller.nowPlayingId() == "a1" }
+        assertEquals("a1", f.player.current.value?.id, "the title agrees with what sounds")
+        assertFalse(f.controller.cleared, "the queue did not end")
+        f.player.release()
+    }
+
+    @Test
+    fun `next past the end of the queue during a track change leaves nothing playing`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        val hold = CompletableDeferred<Unit>().also { f.cache.hold = it }
+
+        f.player.skipNext()
+        awaitUntil("skipped") { f.player.current.value?.id == "a2" }
+        f.cache.hold = null
+        f.player.skipNext()
+        awaitUntil("queue finished") { f.controller.cleared }
+        hold.complete(Unit)
+        delay(100)
+
+        assertEquals(1, f.controller.windows.size, "a2's window must not start after the queue ended")
+        assertEquals(null, f.player.current.value)
+        f.player.release()
+    }
+
+    @Test
     fun `playing hands the detached player the whole upcoming window, not one track`() = runBlocking {
         val f = Fixture(this)
         f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"), track("a3"))), 0)
