@@ -63,6 +63,14 @@ class LightAudioPlaybackController(
 
     /** True from [play] until the session reports the new window's start entry. */
     private var awaitingStart = false
+
+    /**
+     * True from [play] until the session has been given the new window. Until then the SDK flows
+     * describe the entry being replaced, and [awaitingStart] cannot tell: the new start index is
+     * often the old index. The SDK updates its flows inside `setMediaQueue`, so they hold the new
+     * entry as soon as that call returns.
+     */
+    private var handingOver = false
     private var endReported = false
 
     /** What playback is meant to be doing; see [TransportIntent]. */
@@ -125,8 +133,8 @@ class LightAudioPlaybackController(
         _state.value = playbackStateOf(
             isPlaying = snapshot.isPlaying,
             index = snapshot.index,
-            positionMs = snapshot.positionMs,
-            durationMs = snapshot.durationMs,
+            positionMs = if (handingOver) 0 else snapshot.positionMs,
+            durationMs = if (handingOver) 0 else snapshot.durationMs,
             error = snapshot.error,
             availability = lastAvailability,
             windowSize = windowSize,
@@ -169,10 +177,12 @@ class LightAudioPlaybackController(
         endReported = false
         lastIndex = startIndex
         awaitingStart = true
+        handingOver = true
         setIntent(TransportIntent.PLAY)
         scope.launch {
             if (!player.awaitReady()) return@launch
             player.setMediaQueue(window.map(PlayableTrack::toLightAudioItem), startIndex = startIndex)
+            handingOver = false
             player.play()
         }
     }

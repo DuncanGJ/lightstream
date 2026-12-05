@@ -17,7 +17,7 @@ data class CacheUsage(val bytes: Long, val tracks: Int)
 /** Where a track stands as a pinned download (CONTEXT.md). */
 enum class PinState { NotDownloaded, Downloading, Downloaded }
 
-/** Where the [TrackCache] downloads from: the Subsonic API in production (ADR-0001). */
+/** Where the [TrackCache] downloads from: a `MusicServer` in production (ADR-0006). */
 fun interface TrackServer {
     /** The whole transcoded audio of [trackId]. */
     suspend fun trackBytes(trackId: String): ByteArray

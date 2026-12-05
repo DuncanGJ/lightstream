@@ -29,8 +29,8 @@ interface RollingCache {
 /**
  * The single owner of playback state. It drives the [Queue] (every queue call is confined to
  * [scope] — the queue itself is not thread-safe), resolves each track to a cached file or a remote
- * Stream URL via [RollingCache]/[SubsonicClient], and hands the [PlaybackController] seam a *window*
- * of tracks — the current one plus what follows it — so playback survives the tool screen being
+ * Stream URL via [RollingCache] and the music server, and hands the [PlaybackController] seam a
+ * *window* of tracks — the current one plus what follows it — so playback survives the tool screen being
  * gone (ADR-0003). The player then walks that window on its own and the queue cursor follows via
  * [PlaybackController.onIndexChanged]; the tool is a bookkeeper for playback, no longer its heartbeat.
  *
@@ -43,7 +43,7 @@ class Player(
     private val controller: PlaybackController,
     private val scope: CoroutineScope,
     private val prefetchDepth: () -> Int = { DEFAULT_PREFETCH_DEPTH }, // supplier: Settings-tunable live
-    private val resolveRemote: (trackId: String) -> AudioSource.Remote,
+    private val resolveRemote: suspend (trackId: String) -> AudioSource.Remote,
 ) {
     private val _repeat = MutableStateFlow(RepeatMode.OFF)
     val repeatMode: StateFlow<RepeatMode> = _repeat
@@ -52,6 +52,12 @@ class Player(
     private val queue = Queue(repeat = { _repeat.value })
 
     val current: StateFlow<Track?> = queue.current
+
+    /**
+     * The track a button is moving playback away from, from the tap until the seam has been handed
+     * the new window. The seam's reports carry no track, and until then they are still this one's.
+     */
+    private val leaving = MutableStateFlow<Track?>(null)
 
     /**
      * Long-lived collectors of this Player's own. A child of [scope] so they stop with it, but
@@ -65,18 +71,16 @@ class Player(
      * length standing in for the duration until the stream has prepared and reports its own
      * (now-playing-duration-delay #01). A cold start on a stream otherwise shows 0:00 / 0:00.
      */
-    val state: StateFlow<PlaybackState> = combine(controller.state, queue.current) { s, track ->
-        s.copy(durationMs = displayDurationMs(s.durationMs, track))
-    }.stateIn(ownScope, SharingStarted.Eagerly, controller.state.value)
+    val state: StateFlow<PlaybackState> = combine(controller.state, queue.current, leaving, ::displayState)
+        .stateIn(ownScope, SharingStarted.Eagerly, controller.state.value)
 
     /**
      * The same merged state, read synchronously from the seam. Decisions made in response to a
      * button (previous, nudges, play/pause) use this rather than [state], which is one dispatch
      * behind the seam by construction.
      */
-    private fun snapshot(): PlaybackState = controller.state.value.let {
-        it.copy(durationMs = displayDurationMs(it.durationMs, queue.current.value))
-    }
+    private fun snapshot(): PlaybackState =
+        displayState(controller.state.value, queue.current.value, leaving.value)
 
     /** The queue page's window, re-emitted after every queue mutation — no manual invalidation. */
     private val _upcoming = MutableStateFlow<List<Queue.UpcomingItem>>(emptyList())
@@ -100,10 +104,23 @@ class Player(
     }
 
     /** Begin playing [source] at [index]; the rest of the source becomes the up-next queue. */
-    fun playFrom(source: Source, index: Int) {
+    fun playFrom(source: Source, index: Int) = repoint {
+        queue.start(source, index)
+        pushWindow()
+    }
+
+    /**
+     * Runs a button's [move] of the queue cursor and its hand-over to the seam, with [leaving] set
+     * throughout. A re-point already in flight keeps its [leaving]: the seam still reports that track.
+     */
+    private fun repoint(move: suspend () -> Unit) {
         scope.launch {
-            queue.start(source, index)
-            pushWindow()
+            if (leaving.value == null) leaving.value = queue.current.value
+            try {
+                move()
+            } finally {
+                leaving.value = null
+            }
         }
     }
 
@@ -137,10 +154,8 @@ class Player(
     }
 
     /** The next button: always advances — Repeat ONE only bites on natural completion. */
-    fun skipNext() {
-        scope.launch {
-            if (queue.next(userSkip = true) != null) pushWindow() else finishQueue()
-        }
+    fun skipNext() = repoint {
+        if (queue.next(userSkip = true) != null) pushWindow() else finishQueue()
     }
 
     /**
@@ -196,10 +211,8 @@ class Player(
     }
 
     /** Start the front of the queue when nothing is playing (the queue page's play button). */
-    fun playNextInQueue() {
-        scope.launch {
-            if (queue.next(userSkip = true) != null) pushWindow()
-        }
+    fun playNextInQueue() = repoint {
+        if (queue.next(userSkip = true) != null) pushWindow()
     }
 
     /**
@@ -213,7 +226,7 @@ class Player(
             seekTo(0)
             return
         }
-        scope.launch {
+        repoint {
             queue.previous()
             pushWindow()
         }
@@ -328,6 +341,20 @@ internal fun nudgedPosition(positionMs: Int, durationMs: Int, deltaMs: Int): Int
 
 /** The library's duration, in the milliseconds the platform's now-playing surfaces expect. */
 private fun Track.durationMs(): Long? = durationSec?.let { it * 1000L }
+
+/**
+ * What the UI shows for [track]: the seam's [reported] state. Once the cursor has left [leaving],
+ * the reported time is still that track's, so [track] shows 0:00 of its library length instead.
+ * shortcut: the same track twice in a row is not told apart, so the second copy shows the first
+ * one's time until the seam reports; give queue entries an identity if that matters.
+ */
+internal fun displayState(reported: PlaybackState, track: Track?, leaving: Track?): PlaybackState {
+    val stale = leaving != null && track != leaving
+    return reported.copy(
+        positionMs = if (stale) 0 else reported.positionMs,
+        durationMs = displayDurationMs(if (stale) 0 else reported.durationMs, track),
+    )
+}
 
 /** The resolved stream duration when known (it is exact), else the library's rounded one, else 0. */
 internal fun displayDurationMs(resolvedMs: Int, track: Track?): Int =

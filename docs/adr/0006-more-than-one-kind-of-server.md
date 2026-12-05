@@ -1,7 +1,7 @@
 # More than one kind of music server
 
 LightStream talks to the user's server through one interface, `MusicServer`, with one client
-per server API. The Subsonic client stays. A Jellyfin client is the second. Settings will let the
+per server API. The Subsonic client stays. A Jellyfin client is the second. Settings lets the
 user pick the kind of server (TASK-42).
 
 ## Why
@@ -20,7 +20,9 @@ needs: a sign-in check and a Stream URL.
 
 - **Subsonic**: Navidrome, Gonic, Airsonic-Advanced, Ampache, Funkwhale, LMS, Nextcloud Music
   and any other server with the Subsonic or OpenSubsonic API. Navidrome is the development
-  server. Gonic 0.23 passes the same walk (`LiveServerTest`). The others are not yet checked.
+  server. Gonic 0.23 and Airsonic-Advanced pass the same walk (`LiveServerTest`). The client
+  names protocol version 1.13.0 because Airsonic-Advanced refuses 1.16.1. The others are not yet
+  checked.
 - **Jellyfin**: checked against Jellyfin 12.4.
 
 ## Decisions

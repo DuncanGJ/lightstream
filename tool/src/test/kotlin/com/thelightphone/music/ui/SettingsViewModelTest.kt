@@ -4,8 +4,9 @@ import com.thelightphone.music.app.AppControl
 import com.thelightphone.music.app.Session
 import com.thelightphone.music.app.SettingsStore
 import com.thelightphone.music.app.Tunables
-import com.thelightphone.music.subsonic.SubsonicClient
-import com.thelightphone.music.subsonic.SubsonicCredentials
+import com.thelightphone.music.server.MusicServer
+import com.thelightphone.music.server.ServerCredentials
+import com.thelightphone.music.server.ServerKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,13 +23,13 @@ import kotlin.test.assertTrue
 /** The [AppControl] seam, faked — records what Settings asks of the running app. */
 private class FakeAppControl : AppControl {
     override val session = MutableStateFlow<Session?>(null)
-    var credentials: SubsonicCredentials? = null
+    var credentials: ServerCredentials? = null
     var pingResult: String? = null // what setCredentials reports back
     var appliedFlashMs: Long? = null
     var appliedTunables: Tunables? = null
     var metadataCleared = false
 
-    override suspend fun setCredentials(creds: SubsonicCredentials): String? {
+    override suspend fun setCredentials(creds: ServerCredentials): String? {
         credentials = creds
         return pingResult
     }
@@ -39,12 +40,12 @@ private class FakeAppControl : AppControl {
 }
 
 /** Settings held in memory. */
-private class FakeSettingsStore(var credentials: SubsonicCredentials? = null) : SettingsStore {
+private class FakeSettingsStore(var credentials: ServerCredentials? = null) : SettingsStore {
     var tunables = Tunables()
     var flashMs = SettingsStore.DEFAULT_QUEUED_FLASH_MS
 
     override suspend fun loadCredentials() = credentials
-    override suspend fun saveCredentials(creds: SubsonicCredentials) { credentials = creds }
+    override suspend fun saveCredentials(creds: ServerCredentials) { credentials = creds }
     override suspend fun loadTunables() = tunables
     override suspend fun saveTunables(tunables: Tunables) { this.tunables = tunables }
     override suspend fun loadQueuedFlashMs() = flashMs
@@ -74,8 +75,23 @@ class SettingsViewModelTest {
 
         vm.save()
 
-        assertEquals(SubsonicCredentials("https://m.example.com", "alice", "pw"), app.credentials)
+        assertEquals(ServerCredentials(ServerKind.Subsonic, "https://m.example.com", "alice", "pw"), app.credentials)
         assertEquals("Connected ✓", vm.status.value)
+    }
+
+    @Test
+    fun `the server type steps through every kind and is saved with the credentials`() = runTest {
+        val app = FakeAppControl()
+        val vm = SettingsViewModel(FakeSettingsStore(), app)
+        assertEquals(ServerKind.Subsonic, vm.kind.value)
+
+        vm.nextKind()
+        assertEquals(ServerKind.Jellyfin, vm.kind.value)
+        vm.save()
+        assertEquals(ServerKind.Jellyfin, app.credentials?.kind)
+
+        vm.nextKind()
+        assertEquals(ServerKind.Subsonic, vm.kind.value)
     }
 
     @Test
@@ -90,10 +106,11 @@ class SettingsViewModelTest {
 
     @Test
     fun `stored settings load into the form`() = runTest {
-        val store = FakeSettingsStore(SubsonicCredentials("https://m.example.com", "alice", "pw"))
+        val store = FakeSettingsStore(ServerCredentials(ServerKind.Jellyfin, "https://m.example.com", "alice", "pw"))
 
         val vm = SettingsViewModel(store, FakeAppControl())
 
+        assertEquals(ServerKind.Jellyfin, vm.kind.value)
         assertEquals("https://m.example.com", vm.url.value)
         assertEquals("alice", vm.user.value)
         assertEquals("pw", vm.pass.value)
@@ -101,7 +118,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `a save that gets no answer says whether the phone or the server is the cause`() = runTest {
-        val app = FakeAppControl().apply { pingResult = SubsonicClient.UNREACHABLE }
+        val app = FakeAppControl().apply { pingResult = MusicServer.UNREACHABLE }
         var hasData = false
         val vm = SettingsViewModel(FakeSettingsStore(), app) { hasData }
 

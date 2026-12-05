@@ -46,11 +46,18 @@ ask the owner instead of uninstalling.
 scripts/lsctl dump          # {"nodes":[{"text":..,"desc":..,"bounds":[l,t,r,b]},..]}
 scripts/lsctl tap Albums    # taps the node whose text or content description matches
 scripts/lsctl back
+scripts/lsctl wake                            # screen on, lock screen dismissed
+scripts/lsctl swipe 540 1000 540 300          # drag in screen pixels: scroll, scrub, swipe a row
+scripts/lsctl wait "Loading…" --gone          # until no node matches; default timeout 15 seconds
+scripts/lsctl wait Albums --timeout 30        # until a node matches
 ```
 
 `tap` prefers a node that equals the text and falls back to the first node that contains it. Run
 `dump` after every `tap` or `back`: the next screen loads from the server, so dump again when the
-list is still empty. `dump` lists only what is on screen; there is no scroll command.
+list is still empty, or use `wait`. `dump` lists only what is on screen; scroll with `swipe`.
+
+Drive the phone with these subcommands only. When an action has none, add the subcommand to
+`scripts/lsctl` with its `--help` text and a line in `scripts/test-lsctl.sh`, then use it.
 
 ## Screens
 

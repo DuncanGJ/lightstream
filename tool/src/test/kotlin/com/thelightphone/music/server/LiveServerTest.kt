@@ -1,11 +1,7 @@
 package com.thelightphone.music.server
 
-import com.thelightphone.music.art.CoverServer
-import com.thelightphone.music.cache.TrackServer
 import com.thelightphone.music.jellyfin.JellyfinClient
-import com.thelightphone.music.library.LibraryServer
 import com.thelightphone.music.subsonic.SubsonicClient
-import com.thelightphone.music.subsonic.SubsonicCredentials
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.runBlocking
@@ -31,8 +27,7 @@ class LiveServerTest {
     @Test
     fun `a Subsonic server serves the whole walk`() {
         targets("LS_LIVE_SUBSONIC").forEach { (url, user, pass) ->
-            val client = SubsonicClient(SubsonicCredentials(url, user, pass), http)
-            walk(url, SubsonicAsServer(client))
+            walk(url, SubsonicClient(url, user, pass, http))
         }
     }
 
@@ -87,11 +82,4 @@ class LiveServerTest {
     private fun ByteArray.looksLikeMp3(): Boolean =
         (this[0] == 'I'.code.toByte() && this[1] == 'D'.code.toByte() && this[2] == '3'.code.toByte()) ||
             (this[0] == 0xFF.toByte() && (this[1].toInt() and 0xE0) == 0xE0)
-
-    // Until SubsonicClient implements MusicServer itself.
-    private class SubsonicAsServer(private val client: SubsonicClient) :
-        MusicServer, LibraryServer by client, TrackServer by client, CoverServer by client {
-        override suspend fun pingError() = client.pingError()
-        override suspend fun resolveStreamUrl(trackId: String) = client.streamUrl(trackId)
-    }
 }
