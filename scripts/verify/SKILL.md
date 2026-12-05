@@ -50,6 +50,7 @@ scripts/lsctl wake                            # screen on, lock screen dismissed
 scripts/lsctl swipe 540 1000 540 300          # drag in screen pixels: scroll, scrub, swipe a row
 scripts/lsctl wait "Loading…" --gone          # until no node matches; default timeout 15 seconds
 scripts/lsctl wait Albums --timeout 30        # until a node matches
+scripts/lsctl wait "3:5" --timeout 240 --keep-awake   # a long wait: keep the screen on
 ```
 
 `tap` prefers a node that equals the text and falls back to the first node that contains it. Run
