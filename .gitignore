@@ -56,3 +56,7 @@ __pycache__/
 
 ### Signing keys ###
 /signer/keys/
+
+### Local agent files ###
+CLAUDE.md
+backlog/
