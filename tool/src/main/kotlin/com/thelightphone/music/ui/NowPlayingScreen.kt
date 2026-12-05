@@ -109,7 +109,7 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
                         t.album?.let { LightText(it, variant = LightTextVariant.Fine, lighten = true, maxLines = 1, overflow = TextOverflow.Ellipsis, align = TextAlign.Center) }
                     }
                     error?.let {
-                        LightText(it.userMessage(), variant = LightTextVariant.Detail, align = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        LightText(it.userMessage(lightContext.connectivity.currentStatus.isConnected), variant = LightTextVariant.Detail, align = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
@@ -228,8 +228,8 @@ private const val TRANSPORT_ICON = 1.5f
 private const val PLAY_ICON = 2.25f
 
 /** Product copy per failure kind — says what happened and what the buttons on this screen can do about it. */
-internal fun PlaybackError.userMessage(): String = when (kind) {
-    PlaybackErrorKind.SOURCE -> "Couldn't fetch this track. Check your connection, then press play to retry or skip ahead."
+internal fun PlaybackError.userMessage(hasData: Boolean = true): String = when (kind) {
+    PlaybackErrorKind.SOURCE -> unreachableMessage(hasData, "press play to retry")
     PlaybackErrorKind.UNSUPPORTED -> "This track's format can't be played on this phone. Skip ahead."
     PlaybackErrorKind.OUTPUT -> "The speaker couldn't be opened. Press play to retry."
     PlaybackErrorKind.UNAVAILABLE -> "Playback is unavailable right now. Close the tool fully and reopen it to reconnect."

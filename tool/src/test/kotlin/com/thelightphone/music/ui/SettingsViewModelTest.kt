@@ -4,6 +4,7 @@ import com.thelightphone.music.app.AppControl
 import com.thelightphone.music.app.Session
 import com.thelightphone.music.app.SettingsStore
 import com.thelightphone.music.app.Tunables
+import com.thelightphone.music.subsonic.SubsonicClient
 import com.thelightphone.music.subsonic.SubsonicCredentials
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -96,6 +97,20 @@ class SettingsViewModelTest {
         assertEquals("https://m.example.com", vm.url.value)
         assertEquals("alice", vm.user.value)
         assertEquals("pw", vm.pass.value)
+    }
+
+    @Test
+    fun `a save that gets no answer says whether the phone or the server is the cause`() = runTest {
+        val app = FakeAppControl().apply { pingResult = SubsonicClient.UNREACHABLE }
+        var hasData = false
+        val vm = SettingsViewModel(FakeSettingsStore(), app) { hasData }
+
+        vm.save()
+        assertEquals("Saved. No data connection. Turn on Wi-Fi or cellular, then save again.", vm.status.value)
+
+        hasData = true
+        vm.save()
+        assertEquals("Saved. Error: server unreachable. Save again.", vm.status.value)
     }
 
     @Test

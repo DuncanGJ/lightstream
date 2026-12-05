@@ -17,6 +17,7 @@ import com.thelightphone.music.app.DataStoreSettings
 import com.thelightphone.music.app.SettingsStore
 import com.thelightphone.music.app.Tunables
 import com.thelightphone.music.cache.CacheUsage
+import com.thelightphone.music.subsonic.SubsonicClient
 import com.thelightphone.music.subsonic.SubsonicCredentials
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
@@ -32,6 +33,7 @@ import kotlinx.coroutines.launch
 class SettingsViewModel(
     private val settings: SettingsStore,
     private val app: AppControl,
+    private val hasData: () -> Boolean = { true },
 ) : LightViewModel<Unit>() {
     private val _url = MutableStateFlow("")
     val url: StateFlow<String> = _url.asStateFlow()
@@ -99,7 +101,11 @@ class SettingsViewModel(
             val error = app.setCredentials(
                 SubsonicCredentials(_url.value.trim(), _user.value.trim(), _pass.value),
             )
-            _status.value = error?.let { "Saved — $it" } ?: "Connected ✓"
+            _status.value = when (error) {
+                null -> "Connected ✓"
+                SubsonicClient.UNREACHABLE -> "Saved. " + unreachableMessage(hasData(), "save again")
+                else -> "Saved — $error"
+            }
         }
     }
 }
@@ -110,7 +116,9 @@ class SettingsScreen(sealedActivity: SealedLightActivity) :
     override val viewModelClass: Class<SettingsViewModel>
         get() = SettingsViewModel::class.java
 
-    override fun createViewModel() = SettingsViewModel(DataStoreSettings(lightContext.dataStore), MusicApp.control)
+    override fun createViewModel() = SettingsViewModel(DataStoreSettings(lightContext.dataStore), MusicApp.control) {
+            lightContext.connectivity.currentStatus.isConnected
+        }
 
     @Composable
     override fun Content() {

@@ -3,7 +3,8 @@ id = "io.github.duncangj.lightstream"
 label = "LightStream"
 versionCode = 7
 versionName = "0.3.2"
-permissions = ["android.permission.INTERNET"]
+# ACCESS_NETWORK_STATE lets error text tell "no data connection" from "server unreachable".
+permissions = ["android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"]
 # Detached playback: the SDK's tool-owned MediaSessionService keeps music going after the
 # tool screen is gone. The plugin turns this into the foreground-service permissions,
 # the capability marker, and the <service> declaration (docs/design_decisions/detached_audio.md).

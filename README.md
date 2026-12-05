@@ -51,8 +51,10 @@ What stays on the phone, in the tool's private storage:
 Settings can clear the stored audio, and the stored lists and covers. Uninstalling the tool
 removes everything.
 
-The tool asks for one permission, `android.permission.INTERNET`, and declares the SDK's
-`detached-audio` capability so music keeps playing in the background.
+The tool asks for two permissions: `android.permission.INTERNET`, and
+`android.permission.ACCESS_NETWORK_STATE`, which it uses only to say whether the phone has a data
+connection when a request fails. It declares the SDK's `detached-audio` capability so music keeps
+playing in the background.
 
 ## Build and install
 

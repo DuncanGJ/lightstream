@@ -99,7 +99,7 @@ class SearchScreen(sealedActivity: SealedLightActivity) :
                 StatusLine("Searching…")
                 return@MusicScaffold
             }
-            if (failed) StatusLine("Search needs the server — try again online.")
+            if (failed) StatusLine(unreachableMessage(lightContext.connectivity.currentStatus.isConnected, "try again"))
             val r = results ?: return@MusicScaffold
             if (r.artists.isEmpty() && r.albums.isEmpty() && r.tracks.isEmpty()) {
                 StatusLine("No results.")
