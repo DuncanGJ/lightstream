@@ -3,6 +3,7 @@ package com.thelightphone.music.ui
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -96,7 +98,7 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(Modifier.height(8.dp))
-                LightText(t.title, variant = LightTextVariant.Subheading, lighten = stopped, maxLines = 1, overflow = TextOverflow.Ellipsis, align = TextAlign.Center)
+                ScrollingLine(t.title, LightTextVariant.Subheading, lighten = stopped)
                 // A failure message replaces the artist and album lines, which keep their space so
                 // the art and the controls do not move.
                 val error = playback.error
@@ -105,8 +107,8 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
                         modifier = Modifier.alpha(if (error == null) 1f else 0f),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        t.artist?.let { LightText(it, variant = LightTextVariant.Detail, lighten = true, maxLines = 1, overflow = TextOverflow.Ellipsis, align = TextAlign.Center, modifier = Modifier.padding(top = 4.dp)) }
-                        t.album?.let { LightText(it, variant = LightTextVariant.Fine, lighten = true, maxLines = 1, overflow = TextOverflow.Ellipsis, align = TextAlign.Center) }
+                        t.artist?.let { ScrollingLine(it, LightTextVariant.Detail, lighten = true, modifier = Modifier.padding(top = 4.dp)) }
+                        t.album?.let { ScrollingLine(it, LightTextVariant.Fine, lighten = true) }
                     }
                     error?.let {
                         LightText(it.userMessage(), variant = LightTextVariant.Detail, align = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -219,6 +221,22 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
         }
     }
 }
+
+/** One line of text. When it is too long to fit, it scrolls once, [SCROLL_DELAY_MS] after it is drawn. */
+@Composable
+private fun ScrollingLine(text: String, variant: LightTextVariant, lighten: Boolean, modifier: Modifier = Modifier) {
+    key(text) {
+        LightText(
+            text,
+            variant = variant,
+            lighten = lighten,
+            maxLines = 1,
+            modifier = modifier.basicMarquee(iterations = 1, initialDelayMillis = SCROLL_DELAY_MS),
+        )
+    }
+}
+
+private const val SCROLL_DELAY_MS = 1500
 
 /** Shorter than the SDK's default touch height, so the art gets the room. */
 private val SCRUBBER_HEIGHT = 32.dp
