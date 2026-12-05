@@ -104,18 +104,57 @@ class SubsonicClient(
         request("getPlaylist", mapOf("id" to playlistId)).playlist?.entry.orEmpty()
             .map { it.toTrack() }
 
-    /** One page of the whole song library (search3 with an empty query — Navidrome returns all). */
-    override suspend fun getSongs(offset: Int, count: Int): List<Track> =
-        request(
-            "search3",
-            mapOf(
-                "query" to "",
-                "artistCount" to "0",
-                "albumCount" to "0",
-                "songCount" to count.toString(),
-                "songOffset" to offset.toString(),
-            ),
-        ).searchResult3.song.map { it.toTrack() }
+    /** False once this server has answered the empty search with nothing; see [getSongs]. */
+    private var emptySearchListsSongs = true
+    private var albumsForSongWalk: List<Album>? = null
+
+    /**
+     * One page of the whole song library. Navidrome and Gonic list every song for a search3 with
+     * an empty query. A server that answers it with nothing (Airsonic-Advanced) is walked album by
+     * album instead, so its songs come in album order.
+     */
+    override suspend fun getSongs(offset: Int, count: Int): List<Track> {
+        if (emptySearchListsSongs) {
+            val found = request(
+                "search3",
+                mapOf(
+                    "query" to "",
+                    "artistCount" to "0",
+                    "albumCount" to "0",
+                    "songCount" to count.toString(),
+                    "songOffset" to offset.toString(),
+                ),
+            ).searchResult3.song.map { it.toTrack() }
+            if (found.isNotEmpty() || offset > 0) return found
+            emptySearchListsSongs = false
+        }
+        return songsByAlbum(offset, count)
+    }
+
+    // shortcut: trusts each album's songCount to find the page, so a server whose count is wrong
+    // repeats or drops a song at an album boundary; fetch every album's tracks if that shows up.
+    private suspend fun songsByAlbum(offset: Int, count: Int): List<Track> {
+        val albums = albumsForSongWalk ?: allAlbums().also { albumsForSongWalk = it }
+        val page = ArrayList<Track>(count)
+        var before = 0 // songs in the albums already passed
+        for (album in albums) {
+            if (page.size >= count) break
+            if (before + album.songCount > offset) {
+                page += getAlbumTracks(album.id).drop((offset - before).coerceAtLeast(0)).take(count - page.size)
+            }
+            before += album.songCount
+        }
+        return page
+    }
+
+    private suspend fun allAlbums(): List<Album> {
+        val all = ArrayList<Album>()
+        do {
+            val page = getAlbums(size = ALBUM_WALK_PAGE, offset = all.size)
+            all += page
+        } while (page.size == ALBUM_WALK_PAGE)
+        return all
+    }
 
     /** The self-authenticating, server-transcoded Stream URL for a track (MP3, tunable bitrate). */
     fun streamUrl(trackId: String): String = buildUrl(
@@ -193,6 +232,7 @@ class SubsonicClient(
         /** [pingError]'s answer when the request failed before the server could reply. */
         const val UNREACHABLE = "server unreachable"
         private const val PROTOCOL_VERSION = "1.16.1"
+        private const val ALBUM_WALK_PAGE = 500
         const val STREAM_BITRATE_KBPS = 256
         const val STREAM_FORMAT = "mp3"
     }
