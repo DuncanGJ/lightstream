@@ -68,8 +68,16 @@ private class FakePlaybackController : PlaybackController {
         windows.add(window.drop(startIndex))
         loaded = window
         index = startIndex
+        started()
         stopped = false
         _state.value = PlaybackState(PlaybackStatus.PLAYING, positionMs = 0, durationMs = durationOnPlay)
+    }
+    override fun replaceUpcoming(index: Int, tracks: List<PlayableTrack>) {
+        loaded = loaded.take(index + 1) + tracks
+        if (this.index > index) {
+            this.index = index + 1
+            started()
+        }
     }
     override fun pause() { _state.value = _state.value.copy(status = PlaybackStatus.PAUSED) }
     override fun resume() { stopped = false; _state.value = _state.value.copy(status = PlaybackStatus.PLAYING) }
@@ -103,6 +111,7 @@ private class FakePlaybackController : PlaybackController {
         if (loaded.isEmpty()) return
         if (index + 1 < loaded.size) {
             index++
+            started()
             onIndexChanged?.invoke(index)
         } else {
             _state.value = _state.value.copy(status = PlaybackStatus.ENDED)
@@ -114,8 +123,16 @@ private class FakePlaybackController : PlaybackController {
     fun retreat() {
         if (index == 0) return
         index--
+        started()
         onIndexChanged?.invoke(index)
     }
+
+    /** Every entry that started playing, in order: a wrong song heard for a moment shows up here. */
+    val played = mutableListOf<String?>()
+    private fun started() { played.add(nowPlayingId()) }
+
+    /** The entries the session will walk into after the current one. */
+    fun upcomingIds(): List<String?> = loaded.drop(index + 1).map { playedId(it.source) }
 
     /** What is coming out of the speaker right now. */
     val nowPlaying: PlayableTrack? get() = loaded.getOrNull(index)
@@ -526,17 +543,108 @@ class PlayerTest {
     }
 
     @Test
-    fun `a queue edit reaches the detached player at the next track boundary`() = runBlocking {
+    fun `a track queued to play next is the only one heard after the current song`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"), track("a3"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+
+        f.player.addToQueue(track("x"))
+        awaitUntil("the session holds x next") { f.controller.upcomingIds() == listOf("x", "a2", "a3") }
+        f.controller.completeCurrent()
+
+        awaitUntil("x current") { f.player.current.value?.id == "x" }
+        delay(50) // give any (wrong) re-point a chance to happen
+        assertEquals(listOf<String?>("a1", "x"), f.controller.played, "the old next song must never start")
+        assertEquals(1, f.controller.windows.size, "x plays on from the window, not from a re-point")
+        f.player.release()
+    }
+
+    @Test
+    fun `a reordered queue is the order heard after the current song`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"), track("a3"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+
+        f.player.moveUpcoming(0, 1)
+        awaitUntil("the session holds a3 next") { f.controller.upcomingIds() == listOf("a3", "a2") }
+        f.controller.completeCurrent()
+
+        awaitUntil("a3 current") { f.player.current.value?.id == "a3" }
+        delay(50)
+        assertEquals(listOf<String?>("a1", "a3"), f.controller.played, "the old next song must never start")
+        f.player.release()
+    }
+
+    @Test
+    fun `a removed next song is never heard`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"), track("a3"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+
+        f.player.removeUpcoming(0)
+        awaitUntil("the session holds a3 next") { f.controller.upcomingIds() == listOf("a3") }
+        f.controller.completeCurrent()
+
+        awaitUntil("a3 current") { f.player.current.value?.id == "a3" }
+        delay(50)
+        assertEquals(listOf<String?>("a1", "a3"), f.controller.played, "the removed song must never start")
+        f.player.release()
+    }
+
+    @Test
+    fun `repeat ONE switched on mid-song replays it without the next song starting`() = runBlocking {
         val f = Fixture(this)
         f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"))), 0)
         awaitUntil("first play") { f.controller.windows.isNotEmpty() }
 
-        f.player.addToQueue(track("x")) // Play Next: x must play before a2
-        awaitUntil("queued") { f.player.upcomingIds().firstOrNull() == "x" }
+        f.player.cycleRepeat() // OFF → ONE
+        awaitUntil("the session holds a1 next") { f.controller.upcomingIds().firstOrNull() == "a1" }
         f.controller.completeCurrent()
+        delay(50)
 
-        awaitUntil("edited window pushed") { f.controller.nowPlayingId() == "x" }
-        assertEquals("x", f.player.current.value?.id)
+        assertEquals(listOf<String?>("a1", "a1"), f.controller.played, "a2 must never start")
+        assertEquals("a1", f.player.current.value?.id)
+        f.player.release()
+    }
+
+    @Test
+    fun `a queue edit keeps the history a car previous steps back into`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"), track("a3"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        f.controller.completeCurrent()
+        awaitUntil("a2 current") { f.player.current.value?.id == "a2" }
+
+        f.player.addToQueue(track("x"))
+        awaitUntil("the session holds x next") { f.controller.upcomingIds() == listOf("x", "a3") }
+        f.controller.retreat()
+
+        awaitUntil("a1 current") { f.player.current.value?.id == "a1" }
+        assertEquals("a1", f.controller.nowPlayingId(), "history stays behind the current track")
+        awaitUntil("the session follows the queue from a1") {
+            f.controller.upcomingIds() == f.player.upcomingIds()
+        }
+        assertEquals(1, f.controller.windows.size, "nothing was re-pointed")
+        f.player.release()
+    }
+
+    @Test
+    fun `an edit still resolving when the song ends is handed over at the boundary`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"), track("a3"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        val hold = CompletableDeferred<Unit>().also { f.cache.hold = it }
+
+        f.player.addToQueue(track("x"))
+        awaitUntil("queued") { f.player.upcomingIds().firstOrNull() == "x" }
+        f.controller.completeCurrent() // the session moves on before it could be told about x
+        awaitUntil("x current") { f.player.current.value?.id == "x" }
+        hold.complete(Unit)
+
+        awaitUntil("x playing") { f.controller.nowPlayingId() == "x" }
+        delay(50) // give the overtaken edit a chance to land on the wrong entry
+        assertEquals("x", f.controller.nowPlayingId())
+        assertEquals(listOf<String?>("a2", "a3"), f.controller.upcomingIds())
         f.player.release()
     }
 

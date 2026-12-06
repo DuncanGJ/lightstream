@@ -82,7 +82,8 @@ resolved to cache files or [[Stream URL]]s and carrying the metadata the phone's
 surfaces display. The session plays through it without the Tool, and the Tool follows along —
 its cursor steps forward as the session advances. Repeat lives *inside* the window (Repeat One
 fills it with one track, Repeat All wraps it), because the session has no repeat mode of its own.
-Queue edits reach the player at the next track boundary, never mid-song. See ADR-0003.
+A Queue edit replaces the entries after the current track at once; the current track is never
+restarted. See ADR-0003.
 
 ### Browse
 The navigation model: **iPod-style** hub-and-stack. A drill-down menu hierarchy (Music →
