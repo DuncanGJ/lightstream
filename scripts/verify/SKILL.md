@@ -67,6 +67,15 @@ Home is titled `LightStream`. With a server configured it lists these rows, each
 the screen of the same name: `Artists`, `Albums`, `Songs`, `Playlists`, `Search`, `Now Playing`,
 `Settings`. Without a server it shows only `Settings`. `back` returns to Home.
 
+Home also has the row `Shuffle Songs`, after `Songs`. It opens no screen: it plays the whole
+library in a random order, and the now-playing bar appears on Home. All eight rows fit above that
+bar.
+
+The track list of an album or a playlist starts with the row `Shuffle`, which plays that list in a
+random order and scrolls with the list. Both shuffle rows have an icon with the content
+description `shuffle` before the text. `tap shuffle` taps the icon, so it also works in a list
+that holds a song named `Shuffle`.
+
 Songs, Albums, Artists and Playlists each have two words under the title, `All` and `Downloaded`;
 tap one to switch. Each opens on `All`. `Downloaded` lists what is on the phone with no network,
 or the line `No downloads yet. Swipe a song right to download it.` with `an album`, `an artist`

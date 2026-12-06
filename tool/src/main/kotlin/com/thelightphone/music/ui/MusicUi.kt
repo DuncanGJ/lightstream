@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.thelightphone.music.app.MusicApp
 import com.thelightphone.music.cache.PinState
@@ -129,10 +130,42 @@ fun MenuRow(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .lightClickable(onClick = onClick)
-            // 10 dp fits all seven Home rows on the LP3, with or without the now-playing bar.
-            .padding(vertical = 10.dp),
+            .padding(vertical = MENU_ROW_PADDING),
     )
 }
+
+// 7 dp fits all eight Home rows on the LP3 above the now-playing bar.
+private val MENU_ROW_PADDING = 7.dp
+
+/**
+ * Starts shuffled playback. The icon before [label] tells it from a menu row or a song row; it is
+ * smaller than a line of text, so the row is as tall as its neighbours.
+ */
+@Composable
+private fun ShuffleRow(label: String, variant: LightTextVariant, verticalPadding: Dp, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .lightClickable(onClick = onClick)
+            .padding(vertical = verticalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LightIcon(LightIcons.SHUFFLE, size = 1.5f, contentDescription = "shuffle", modifier = Modifier.padding(end = 12.dp))
+        LightText(label, variant = variant, maxLines = 1)
+    }
+}
+
+/** Shuffle Songs on Home: a [MenuRow] with the shuffle icon. */
+@Composable
+fun ShuffleMenuRow(label: String, onClick: () -> Unit) =
+    ShuffleRow(label, LightTextVariant.Subheading, MENU_ROW_PADDING, onClick)
+
+/** Shuffle at the top of a track list: laid out as a [TrackRow]. */
+@Composable
+fun ShuffleTrackRow(onClick: () -> Unit) =
+    ShuffleRow("Shuffle", LightTextVariant.Copy, TRACK_ROW_PADDING, onClick)
+
+private val TRACK_ROW_PADDING = 12.dp
 
 /**
  * The row whose download actions are showing (ADR-0007). One key, so one row at a time.
@@ -203,7 +236,7 @@ fun SwipeRow(
             modifier = Modifier
                 .weight(1f)
                 .lightClickable(onClick = { if (open) openRowKey = null else onClick() })
-                .padding(vertical = 12.dp),
+                .padding(vertical = TRACK_ROW_PADDING),
         ) { label() }
         if (!open && state == GroupPinState.All) CheckMark(Modifier.padding(start = 16.dp))
         if (!open && state == GroupPinState.Downloading) {

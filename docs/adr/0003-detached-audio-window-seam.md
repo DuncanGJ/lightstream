@@ -32,7 +32,8 @@ handover of ownership.
 
 ## Consequences
 
-- **Edits land at track boundaries.** The SDK player exposes `setMediaQueue`, which re-points
+- **Edits land at track boundaries.** *Superseded on 2026-12-05; see "Queue edits replace the
+  upcoming entries in place" below.* The SDK player exposes `setMediaQueue`, which re-points
   playback and restarts the current item — there is no insert/append. So a queue edit (Play Next,
   remove, move, repeat-mode change) marks the pushed window stale and is handed over at the next
   advance, where the new track has just started and restarting it costs nothing. A Play Next added
@@ -99,6 +100,32 @@ the tool's side so the seam stays small and the Player stays the one owner:
   released handle instead of crashing the tool.
 - **Scrubbing** uses the SDK UI's `LightTouchableProgressBar`; a drag maps the fraction onto the
   resolved duration and lands on zero while the duration is still unknown.
+
+## Queue edits replace the upcoming entries in place (added 2026-12-05)
+
+Handing an edit over at the next track boundary had a flaw: the boundary is the moment the session
+has already started the old next entry. The owner heard that song for one to two seconds in a car
+before the corrected window arrived (TASK-63).
+
+The SDK player now offers in-place queue edits (`replaceMediaItems` and others). The seam grew by one method,
+`PlaybackController.replaceUpcoming(index, tracks)`: replace every entry after `window[index]`,
+keep the entries up to and including it, and do not restart or interrupt the entry that is playing.
+The adapter implements it with one `replaceMediaItems` call from `index + 1` to the end of the
+session's queue.
+
+- **One method, not one per edit.** Play Next, move, remove and a Repeat change all mean "what
+  follows the current track changed". The Player rebuilds that part from the Queue, as it already
+  does for a window, so the seam does not mirror each Queue operation.
+- **The caller names the index.** The Player learns of a track change one dispatch after the
+  session makes it. If the session has moved past `index`, the replaced range holds the entry it
+  moved to, and it plays `tracks.first()` instead, which is the track the Queue moves to as well.
+- **An external previous also replaces.** Play Next items follow the current track, so stepping
+  back changes what is ahead of it.
+- **The boundary push remains as the fallback.** An edit still resolving when the track ends is
+  abandoned and the whole window is pushed at the boundary, as before.
+- **An edit during a hand-over is applied to the window being handed over.** `play` returns before
+  the session has the window, so the adapter keeps that window until `setMediaQueue` is called and
+  edits it there.
 
 ## Known gaps
 

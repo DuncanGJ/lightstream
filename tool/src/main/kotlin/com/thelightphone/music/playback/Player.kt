@@ -66,6 +66,9 @@ class Player(
      */
     private var pendingWindow: List<Track>? = null
 
+    /** The same for the entries [syncUpcoming] is resolving: only the newest is handed over. */
+    private var pendingUpcoming: List<Track>? = null
+
     /**
      * Long-lived collectors of this Player's own. A child of [scope] so they stop with it, but
      * cancelled by [release] on their own: an eager `stateIn` would otherwise keep the caller's
@@ -100,8 +103,9 @@ class Player(
     private var windowSize = 0
 
     /**
-     * A queue edit landed after the window was pushed. Re-pointing playback mid-song would restart
-     * it, so the edited window is handed over at the next track boundary instead.
+     * A queue edit landed after the window was pushed and [syncUpcoming] has not handed it over.
+     * Re-pointing playback mid-song would restart it, so the edited window is pushed at the next
+     * track boundary instead.
      */
     private var windowStale = false
 
@@ -171,7 +175,8 @@ class Player(
      * — one natural completion per step, so the queue records exactly what played (History, Repeat
      * ONE) even while the tool screen was gone. Backward: a car / headset / LightOS "previous" —
      * History is walked back the same number of steps, so the cursor, History and the UI agree
-     * with the session. Neither direction re-points playback (the session already moved); only a
+     * with the session, and what is ahead is replaced in place: Play Next items follow the current
+     * track. Neither direction re-points playback (the session already moved); only a
      * stale or nearly-exhausted window is refilled, at the boundary, where the track that just
      * started restarts at zero, which is where it already is.
      */
@@ -181,6 +186,7 @@ class Player(
             windowIndex = index
             refreshUpcoming()
             refreshPrefetch()
+            syncUpcoming()
             return
         }
         repeat(index - windowIndex) { queue.next(userSkip = false) }
@@ -204,6 +210,7 @@ class Player(
     private suspend fun finishQueue() {
         queue.finish()
         pendingWindow = null
+        pendingUpcoming = null
         controller.clear()
         windowSize = 0
         refreshUpcoming()
@@ -261,6 +268,7 @@ class Player(
             RepeatMode.ALL -> RepeatMode.OFF
         }
         windowStale = true // the pushed window was built under the old mode
+        scope.launch { syncUpcoming() }
     }
 
     fun release() {
@@ -275,7 +283,27 @@ class Player(
             windowStale = true
             refreshUpcoming()
             refreshPrefetch()
+            syncUpcoming()
         }
+    }
+
+    /**
+     * Brings the entries after the current one in line with the Queue, in place: the current track
+     * keeps playing. Abandoned when playback moved or was re-pointed while the entries resolved;
+     * [windowStale] or the re-point's own window then carries the edit.
+     */
+    private suspend fun syncUpcoming() {
+        if (windowSize == 0) return
+        val upcoming = queue.playbackWindow(WINDOW_DEPTH).drop(1)
+        val index = windowIndex
+        pendingUpcoming = upcoming
+        val playable = upcoming.map { playable(it) }
+        if (pendingUpcoming !== upcoming) return
+        pendingUpcoming = null
+        if (leaving.value != null || pendingWindow != null || windowIndex != index) return
+        controller.replaceUpcoming(index, playable)
+        windowSize = index + 1 + upcoming.size
+        windowStale = false
     }
 
     /**
@@ -290,8 +318,9 @@ class Player(
         val behind = queue.recentHistory(HISTORY_DEPTH)
         val window = behind + tracks
         pendingWindow = window
+        pendingUpcoming = null
         try {
-            val playable = window.map { PlayableTrack(it.id, resolve(it), it.title, it.artist, it.album, it.durationMs()) }
+            val playable = window.map { playable(it) }
             if (pendingWindow !== window) return
             controller.play(playable, startIndex = behind.size)
         } finally {
@@ -305,6 +334,9 @@ class Player(
         refreshUpcoming()
         refreshPrefetch()
     }
+
+    private suspend fun playable(track: Track) =
+        PlayableTrack(track.id, resolve(track), track.title, track.artist, track.album, track.durationMs())
 
     private suspend fun resolve(track: Track): AudioSource {
         val local = cache.localPath(track.id)
