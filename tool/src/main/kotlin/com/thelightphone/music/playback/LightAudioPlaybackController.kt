@@ -65,13 +65,13 @@ class LightAudioPlaybackController(
     private var awaitingStart = false
 
     /**
-     * The window and start index from [play], until the session has been given them. Until then
+     * The window, start index and start position from [play], until the session has been given them. Until then
      * the SDK flows describe the entry being replaced, and [awaitingStart] cannot tell: the new
      * start index is often the old index. The SDK updates its flows inside `setMediaQueue`, so
      * they hold the new entry as soon as that call returns. Only the newest is sent, with any
      * [replaceUpcoming] made while it waited.
      */
-    private var handover: Pair<List<PlayableTrack>, Int>? = null
+    private var handover: Triple<List<PlayableTrack>, Int, Int>? = null
     private var endReported = false
 
     /** What playback is meant to be doing; see [TransportIntent]. */
@@ -173,17 +173,17 @@ class LightAudioPlaybackController(
         if (wasLive) onIndexChanged?.invoke(index)
     }
 
-    override fun play(window: List<PlayableTrack>, startIndex: Int) {
+    override fun play(window: List<PlayableTrack>, startIndex: Int, startPositionMs: Int) {
         windowSize = window.size
         endReported = false
         lastIndex = startIndex
         awaitingStart = true
-        handover = window to startIndex
+        handover = Triple(window, startIndex, startPositionMs)
         setIntent(TransportIntent.PLAY)
         scope.launch {
             if (!player.awaitReady()) return@launch
-            val (newest, start) = handover ?: return@launch
-            player.setMediaQueue(newest.map(PlayableTrack::toLightAudioItem), startIndex = start)
+            val (newest, start, positionMs) = handover ?: return@launch
+            player.setMediaQueue(newest.map(PlayableTrack::toLightAudioItem), start, positionMs.toLong())
             handover = null
             player.play()
         }

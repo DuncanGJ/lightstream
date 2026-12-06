@@ -7,7 +7,9 @@ import com.thelightphone.music.queue.Source
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -150,10 +152,37 @@ class Player(
         }
     }
 
-    /** Scrub within the current track; a no-op with nothing playing. */
+    private val _seekUnavailable = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Emits once per seek that could not be honoured. */
+    val seekUnavailable: SharedFlow<Unit> = _seekUnavailable
+
+    private var seekFetch: Job? = null
+
+    /**
+     * Scrub within the current track; a no-op with nothing playing.
+     *
+     * A stream sent without its length never resolves a duration, and the SDK player drops every
+     * seek on it. Such a track restarts at [positionMs] from its cache file. Without a file, the
+     * seek is reported on [seekUnavailable] and the file is fetched, so a later seek works.
+     * shortcut: the restart also resumes a paused track; give the seam a paused start if that matters.
+     */
     fun seekTo(positionMs: Int) {
-        if (queue.current.value == null) return
-        controller.seekTo(positionMs)
+        val track = queue.current.value ?: return
+        val seam = controller.state.value
+        if (seam.durationMs > 0 || seam.status !in SEEK_NEEDS_DURATION) {
+            controller.seekTo(positionMs)
+            return
+        }
+        scope.launch {
+            if (queue.current.value != track) return@launch
+            if (cache.localPath(track.id) != null) {
+                pushWindow(queue.playbackWindow(WINDOW_DEPTH), positionMs)
+            } else {
+                _seekUnavailable.tryEmit(Unit)
+                if (seekFetch?.isActive != true) seekFetch = launch { cache.prefetch(listOf(track)) }
+            }
+        }
     }
 
     /** The 15-second nudges. Clamped here, from the state the UI already shows, so the seam stays one `seekTo`. */
@@ -273,6 +302,7 @@ class Player(
 
     fun release() {
         prefetchJob?.cancel()
+        seekFetch?.cancel()
         ownScope.cancel()
         controller.release()
     }
@@ -312,7 +342,7 @@ class Player(
      */
     private suspend fun pushWindow() = pushWindow(queue.playbackWindow(WINDOW_DEPTH))
 
-    private suspend fun pushWindow(tracks: List<Track>) {
+    private suspend fun pushWindow(tracks: List<Track>, startPositionMs: Int = 0) {
         if (tracks.isEmpty()) return
         // History rides along behind the start entry, so a car or headset "previous" can step back.
         val behind = queue.recentHistory(HISTORY_DEPTH)
@@ -322,7 +352,7 @@ class Player(
         try {
             val playable = window.map { playable(it) }
             if (pendingWindow !== window) return
-            controller.play(playable, startIndex = behind.size)
+            controller.play(playable, startIndex = behind.size, startPositionMs = startPositionMs)
         } finally {
             if (pendingWindow === window) pendingWindow = null
         }
@@ -376,6 +406,9 @@ class Player(
 
         /** Previous restarts the track at or past this position; before it, it steps back. */
         const val RESTART_THRESHOLD_MS = 1_500
+
+        /** The states in which a seek moves loaded audio, and so needs a resolved duration. */
+        private val SEEK_NEEDS_DURATION = setOf(PlaybackStatus.PLAYING, PlaybackStatus.BUFFERING, PlaybackStatus.PAUSED)
     }
 }
 

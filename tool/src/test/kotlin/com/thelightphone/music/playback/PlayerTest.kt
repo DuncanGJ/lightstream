@@ -6,10 +6,14 @@ import com.thelightphone.music.queue.ShuffledSource
 import io.ktor.http.Url
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -66,13 +70,13 @@ private class FakePlaybackController : PlaybackController {
     /** What the SDK reports as duration once a window starts; 0 = "stream not prepared yet". */
     var durationOnPlay = 100_000
 
-    override fun play(window: List<PlayableTrack>, startIndex: Int) {
+    override fun play(window: List<PlayableTrack>, startIndex: Int, startPositionMs: Int) {
         windows.add(window.drop(startIndex))
         loaded = window
         index = startIndex
         started()
         stopped = false
-        _state.value = PlaybackState(PlaybackStatus.PLAYING, positionMs = 0, durationMs = durationOnPlay)
+        _state.value = PlaybackState(PlaybackStatus.PLAYING, positionMs = startPositionMs, durationMs = durationOnPlay)
     }
     override fun replaceUpcoming(index: Int, tracks: List<PlayableTrack>) {
         loaded = loaded.take(index + 1) + tracks
@@ -784,6 +788,41 @@ class PlayerTest {
         assertEquals(listOf(42_000), f.controller.seeks)
         assertEquals(1, f.controller.windows.size, "a seek must never restart the window")
         assertEquals("a1", f.controller.nowPlayingId())
+        f.player.release()
+    }
+
+    @Test
+    fun `a seek on a stream with no duration is reported and fetches the track`() = runBlocking {
+        val f = Fixture(this)
+        f.controller.durationOnPlay = 0 // the server sent the stream without its length
+        f.player.playFrom(ListSource("A", listOf(timed("a1"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        val refused = async(start = CoroutineStart.UNDISPATCHED) { f.player.seekUnavailable.first() }
+
+        f.player.skipForward()
+
+        withTimeout(2_000) { refused.await() }
+        awaitUntil("the track's file is fetched") { "a1" in f.cache.prefetchRequests }
+        assertEquals(emptyList(), f.controller.seeks, "the player would drop it without a word")
+        assertEquals(1, f.controller.windows.size)
+        f.player.release()
+    }
+
+    @Test
+    fun `a seek on a stream with no duration restarts the track from its file at that position`() = runBlocking {
+        val f = Fixture(this)
+        f.controller.durationOnPlay = 0
+        f.player.playFrom(ListSource("A", listOf(timed("a1"), timed("a2"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        f.player.seekTo(60_000) // refused; the file arrives
+        awaitUntil("the track's file is fetched") { "a1" in f.cache.prefetchRequests }
+
+        f.player.seekTo(60_000)
+
+        awaitUntil("restarted from the file") { f.controller.windows.size == 2 }
+        assertEquals(AudioSource.Local("/cache/a1.mp3"), f.controller.nowPlaying?.source)
+        assertEquals(60_000, f.player.state.value.positionMs)
+        assertEquals(listOf("a1", "a2"), f.controller.windowIds(), "the queue is unchanged")
         f.player.release()
     }
 

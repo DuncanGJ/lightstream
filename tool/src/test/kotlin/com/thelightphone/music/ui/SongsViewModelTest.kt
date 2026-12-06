@@ -35,7 +35,7 @@ private class SilentController : PlaybackController {
     override val state = MutableStateFlow(PlaybackState())
     override var onIndexChanged: ((Int) -> Unit)? = null
     override var onWindowEnd: (() -> Unit)? = null
-    override fun play(window: List<PlayableTrack>, startIndex: Int) = Unit
+    override fun play(window: List<PlayableTrack>, startIndex: Int, startPositionMs: Int) = Unit
     override fun replaceUpcoming(index: Int, tracks: List<PlayableTrack>) = Unit
     override fun pause() = Unit
     override fun resume() = Unit
