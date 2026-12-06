@@ -138,8 +138,8 @@ fun MenuRow(label: String, onClick: () -> Unit) {
 private val MENU_ROW_PADDING = 7.dp
 
 /**
- * Starts shuffled playback. The icon before [label] tells it from a menu row or a song row; it is
- * smaller than a line of text, so the row is as tall as its neighbours.
+ * Starts shuffled playback. The icon before [label] tells it from a song row; it is smaller than
+ * a line of text, so the row is as tall as its neighbours.
  */
 @Composable
 private fun ShuffleRow(label: String, variant: LightTextVariant, verticalPadding: Dp, onClick: () -> Unit) {
@@ -154,11 +154,6 @@ private fun ShuffleRow(label: String, variant: LightTextVariant, verticalPadding
         LightText(label, variant = variant, maxLines = 1)
     }
 }
-
-/** Shuffle Songs on Home: a [MenuRow] with the shuffle icon. */
-@Composable
-fun ShuffleMenuRow(label: String, onClick: () -> Unit) =
-    ShuffleRow(label, LightTextVariant.Subheading, MENU_ROW_PADDING, onClick)
 
 /** Shuffle at the top of a track list: laid out as a [TrackRow]. */
 @Composable
