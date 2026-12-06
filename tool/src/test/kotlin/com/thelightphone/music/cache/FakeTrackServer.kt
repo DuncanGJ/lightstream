@@ -1,5 +1,6 @@
 package com.thelightphone.music.cache
 
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -10,9 +11,9 @@ class FakeTrackServer(private val body: String = "12345678") : TrackServer {
     /** While true every request fails, as it does with the network off. */
     var offline = false
 
-    override suspend fun trackBytes(trackId: String): ByteArray {
+    override suspend fun downloadTrack(trackId: String, into: File) {
         requested.add(trackId)
         if (offline) throw IOException("offline")
-        return body.toByteArray()
+        into.writeText(body)
     }
 }

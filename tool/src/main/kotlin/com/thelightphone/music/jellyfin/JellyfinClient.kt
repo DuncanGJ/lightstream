@@ -7,6 +7,7 @@ import com.thelightphone.music.model.SearchResults
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.server.MusicServer
 import com.thelightphone.music.server.ServerException
+import com.thelightphone.music.server.downloadAudio
 import com.thelightphone.music.server.normaliseBaseUrl
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -29,6 +30,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.io.File
 import java.security.MessageDigest
 
 /**
@@ -136,12 +138,8 @@ class JellyfinClient(
             "&deviceId=$deviceId&playSessionId=$track-$kbps&ApiKey=${s.token.encodeURLParameter()}"
     }
 
-    /** Throws unless the server answered with audio: an error body must never be cached as a track. */
-    override suspend fun trackBytes(trackId: String): ByteArray {
-        val response = http.get(resolveStreamUrl(trackId))
-        if (!response.status.isSuccess()) throw ServerException("stream failed: HTTP ${response.status.value}")
-        return response.body()
-    }
+    override suspend fun downloadTrack(trackId: String, into: File) =
+        http.downloadAudio(resolveStreamUrl(trackId), into)
 
     override suspend fun coverBytes(coverArtId: String, sizePx: Int): ByteArray? {
         val response = authed { token ->

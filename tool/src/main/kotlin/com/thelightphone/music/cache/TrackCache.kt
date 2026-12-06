@@ -21,8 +21,11 @@ enum class PinState { NotDownloaded, Downloading, Downloaded }
 
 /** Where the [TrackCache] downloads from: a `MusicServer` in production (ADR-0006). */
 fun interface TrackServer {
-    /** The whole transcoded audio of [trackId]. */
-    suspend fun trackBytes(trackId: String): ByteArray
+    /**
+     * Writes the whole transcoded audio of [trackId] to [into]. Throws when the server refuses or
+     * the connection drops; [into] may then hold part of the track, and the caller discards it.
+     */
+    suspend fun downloadTrack(trackId: String, into: File)
 }
 
 /**
@@ -118,16 +121,15 @@ class TrackCache(
 
     /** Writes beside the target and renames, so a failed write never leaves half a track. */
     private suspend fun download(trackId: String, pinned: Boolean = false) {
-        val bytes = server.trackBytes(trackId)
         val file = File(dir, "$trackId.mp3")
         val part = File.createTempFile("download", ".part", dir)
         try {
-            part.writeBytes(bytes)
+            server.downloadTrack(trackId, part)
             if (!part.renameTo(file)) throw IOException("could not save track $trackId")
         } finally {
             part.delete()
         }
-        dao.insertIfAbsent(CachedTrackEntity(trackId, file.absolutePath, bytes.size.toLong(), now(), pinned))
+        dao.insertIfAbsent(CachedTrackEntity(trackId, file.absolutePath, file.length(), now(), pinned))
         evictIfNeeded()
     }
 

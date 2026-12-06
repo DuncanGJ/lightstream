@@ -5,6 +5,7 @@ import com.thelightphone.music.subsonic.SubsonicClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -35,8 +36,8 @@ class LiveServerTest {
     fun `a Jellyfin server serves the whole walk`() {
         targets("LS_LIVE_JELLYFIN").forEach { (url, user, pass) ->
             val (trackId, bytes) = walk(url, JellyfinClient(url, user, pass, http))
-            val smaller = runBlocking { JellyfinClient(url, user, pass, http) { 64 }.trackBytes(trackId) }
-            assertTrue(smaller.size < bytes / 2, "$url: 64 kbps after 256 kbps is ${smaller.size} bytes, was $bytes")
+            val smaller = runBlocking { JellyfinClient(url, user, pass, http) { 64 }.download(trackId) }
+            assertTrue(smaller.length() < bytes / 2, "$url: 64 kbps after 256 kbps is ${smaller.length()} bytes, was $bytes")
         }
     }
 
@@ -44,7 +45,7 @@ class LiveServerTest {
         System.getenv(variable).orEmpty().split(' ').filter { it.isNotBlank() }.map { it.split('|') }
 
     /** Returns the id of the track it fetched and the size of its audio. */
-    private fun walk(name: String, server: MusicServer): Pair<String, Int> = runBlocking {
+    private fun walk(name: String, server: MusicServer): Pair<String, Long> = runBlocking {
         assertNull(server.pingError(), "$name: sign-in")
 
         assertTrue(server.getArtists().isNotEmpty(), "$name: artists")
@@ -71,15 +72,20 @@ class LiveServerTest {
             val bytes = assertNotNull(server.coverBytes(cover, 240), "$name: cover")
             assertTrue(bytes.size > 500, "$name: cover is a picture")
         }
-        val audio = server.trackBytes(track.id)
-        assertTrue(audio.size > 20_000, "$name: audio of ${track.title} is ${audio.size} bytes")
+        val audio = server.download(track.id)
+        assertTrue(audio.length() > 20_000, "$name: audio of ${track.title} is ${audio.length()} bytes")
         assertTrue(audio.looksLikeMp3(), "$name: audio is MP3")
-        println("$name ok: ${album.name} / ${track.title}, ${audio.size} bytes, cover=${track.coverArt != null}")
-        track.id to audio.size
+        println("$name ok: ${album.name} / ${track.title}, ${audio.length()} bytes, cover=${track.coverArt != null}")
+        track.id to audio.length()
     }
 
+    private suspend fun MusicServer.download(trackId: String): File =
+        File.createTempFile("live", ".mp3").also { it.deleteOnExit(); downloadTrack(trackId, it) }
+
     /** An ID3 tag or an MPEG frame sync at the start. */
-    private fun ByteArray.looksLikeMp3(): Boolean =
-        (this[0] == 'I'.code.toByte() && this[1] == 'D'.code.toByte() && this[2] == '3'.code.toByte()) ||
-            (this[0] == 0xFF.toByte() && (this[1].toInt() and 0xE0) == 0xE0)
+    private fun File.looksLikeMp3(): Boolean {
+        val head = inputStream().use { it.readNBytes(3) }
+        return (head[0] == 'I'.code.toByte() && head[1] == 'D'.code.toByte() && head[2] == '3'.code.toByte()) ||
+            (head[0] == 0xFF.toByte() && (head[1].toInt() and 0xE0) == 0xE0)
+    }
 }

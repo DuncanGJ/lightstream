@@ -8,9 +8,14 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.headersOf
+import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import java.security.MessageDigest
+import kotlin.io.path.createTempDirectory
+import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -223,30 +228,35 @@ class SubsonicClientTest {
     }
 
     @Test
-    fun `trackBytes downloads the body of the track's stream URL`() = runBlocking {
-        val engine = MockEngine { respond("12345678", HttpStatusCode.OK) }
+    fun `downloadTrack streams a long track from its stream URL into the file`() = runBlocking {
+        val audio = Random(1).nextBytes(8 * 1024 * 1024)
+        val engine = MockEngine { respond(ByteReadChannel(audio), HttpStatusCode.OK) }
         val sut = SubsonicClient("https://music.example.com", "alice", "sw0rdfish", HttpClient(engine))
+        val into = File(createTempDirectory("subsonic-test").toFile(), "t1")
 
-        assertEquals("12345678", sut.trackBytes("t1").decodeToString())
+        sut.downloadTrack("t1", into)
 
+        assertContentEquals(audio, into.readBytes())
         val url = engine.requestHistory.single().url
         assertTrue(url.encodedPath.endsWith("/rest/stream"))
         assertEquals("t1", url.parameters["id"])
     }
 
     @Test
-    fun `trackBytes throws when the server answers with an error instead of audio`() = runBlocking {
+    fun `downloadTrack throws and writes nothing when the server answers with an error instead of audio`() = runBlocking {
         var status = HttpStatusCode.NotFound
         var type = "audio/mpeg"
         val engine = MockEngine { respond("oops", status, headersOf(HttpHeaders.ContentType, type)) }
         val sut = SubsonicClient("https://music.example.com", "alice", "sw0rdfish", HttpClient(engine))
+        val into = File(createTempDirectory("subsonic-test").toFile(), "t1")
 
-        assertFailsWith<ServerException> { sut.trackBytes("t1") }
+        assertFailsWith<ServerException> { sut.downloadTrack("t1", into) }
+        assertFalse(into.exists(), "an error status")
 
         status = HttpStatusCode.OK
         type = "application/json"
-        assertFailsWith<ServerException> { sut.trackBytes("t1") }
-        Unit
+        assertFailsWith<ServerException> { sut.downloadTrack("t1", into) }
+        assertFalse(into.exists(), "an error document")
     }
 
     @Test
