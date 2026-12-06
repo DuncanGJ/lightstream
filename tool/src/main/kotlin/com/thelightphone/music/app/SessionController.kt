@@ -8,6 +8,7 @@ import com.thelightphone.music.cache.TrackCache
 import com.thelightphone.music.jellyfin.JellyfinClient
 import com.thelightphone.music.downloads.Downloads
 import com.thelightphone.music.library.LibraryRepository
+import com.thelightphone.music.model.Track
 import com.thelightphone.music.playback.AudioSource
 import com.thelightphone.music.playback.LightAudioPlaybackController
 import com.thelightphone.music.playback.Player
@@ -21,8 +22,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -83,9 +87,10 @@ class SessionController(
         this.tunables.value = tunables
     }
 
+    /** The covers of downloaded tracks stay: such a track may next play with no network. */
     override suspend fun clearMetadataCache() {
         metadataDb.metadataDao().clearAll()
-        _session.value?.art?.clear()
+        _session.value?.let { it.art.clear(keep = it.trackCache.pinnedTracks.first().coverIds().toSet()) }
     }
 
     private fun configure(creds: ServerCredentials): Session {
@@ -117,13 +122,21 @@ class SessionController(
     /**
      * Have the cover ready before Now Playing asks for it: produce it as soon as a track becomes
      * current, and the next track's while this one plays, so an auto-advance shows art at once.
+     * The cover of every downloaded track is stored too, when a session starts and whenever the
+     * downloaded tracks change.
      */
     private fun warmArtWith(session: Session) {
         artWarmJob?.cancel()
         artWarmJob = scope.launch {
-            combine(session.player.current, session.player.upcoming) { now, next ->
-                listOfNotNull(now?.coverArt, next.firstOrNull()?.track?.coverArt)
-            }.distinctUntilChanged().collect { ids -> ids.forEach { session.art.warm(it) } }
+            launch {
+                combine(session.player.current, session.player.upcoming) { now, next ->
+                    listOfNotNull(now?.coverArt, next.firstOrNull()?.track?.coverArt)
+                }.distinctUntilChanged().collect { ids -> ids.forEach { session.art.warm(it) } }
+            }
+            session.trackCache.pinnedTracks.map { it.coverIds() }.distinctUntilChanged()
+                .collectLatest { session.art.store(it) }
         }
     }
 }
+
+private fun List<Track>.coverIds(): List<String> = mapNotNull { it.coverArt }.distinct()
