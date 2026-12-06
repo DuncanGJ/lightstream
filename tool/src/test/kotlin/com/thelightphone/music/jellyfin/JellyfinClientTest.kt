@@ -1,6 +1,7 @@
 package com.thelightphone.music.jellyfin
 
 import com.thelightphone.music.server.MusicServer
+import com.thelightphone.music.server.ServerException
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -11,10 +12,17 @@ import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
+import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import java.io.IOException
+import kotlin.io.path.createTempDirectory
+import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -138,6 +146,24 @@ class JellyfinClientTest {
         assertTrue(first != session("t8"), "another track")
         kbps = 64
         assertTrue(first != session("t9"), "another bitrate")
+    }
+
+    @Test
+    fun `downloadTrack streams the audio into the file, and writes nothing when the server refuses`() = runBlocking {
+        var status = HttpStatusCode.OK
+        val audio = Random(1).nextBytes(8 * 1024 * 1024)
+        val engine = engine { respond(ByteReadChannel(audio), status) }
+        val sut = client(engine)
+        val dir = createTempDirectory("jellyfin-test").toFile()
+
+        sut.downloadTrack("t9", File(dir, "t9"))
+
+        assertContentEquals(audio, File(dir, "t9").readBytes())
+        assertEquals("t9-256", engine.requestHistory.last().url.parameters["playSessionId"])
+
+        status = HttpStatusCode.InternalServerError
+        assertFailsWith<ServerException> { sut.downloadTrack("t8", File(dir, "t8")) }
+        assertFalse(File(dir, "t8").exists())
     }
 
     @Test

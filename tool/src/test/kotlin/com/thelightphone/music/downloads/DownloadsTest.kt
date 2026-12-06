@@ -53,14 +53,14 @@ private class Fixture(
     )
     val cache = TrackCache(
         dao = FakeCacheDao(),
-        server = TrackServer { id ->
+        server = TrackServer { id, into ->
             requested += id
             mostAtOnce.accumulateAndGet(running.incrementAndGet(), ::maxOf)
             try {
                 gate.await()
                 delay(5)
                 if (id in failing) throw IOException("offline")
-                "12345678".toByteArray()
+                into.writeText("12345678")
             } finally {
                 running.decrementAndGet()
             }

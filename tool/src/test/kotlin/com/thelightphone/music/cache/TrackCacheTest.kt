@@ -181,12 +181,26 @@ class TrackCacheTest {
     }
 
     @Test
+    fun `a download cut off midway leaves no file and no row`() = runBlocking<Unit> {
+        val dao = FakeCacheDao()
+        val dir = createTempDirectory("trackcache-test").toFile()
+        val cache = TrackCache(dao, { _, into -> into.writeText("1234"); throw IOException("connection reset") }, dir)
+
+        assertFailsWith<IOException> { cache.pin(track("t1")) }
+        cache.prefetch(listOf(track("t2")))
+
+        assertEquals(emptyList(), dir.list().orEmpty().toList())
+        assertNull(dao.get("t1"))
+        assertNull(dao.get("t2"))
+    }
+
+    @Test
     fun `a track reads as downloading until its pin finishes`() = runBlocking<Unit> {
         val gate = CompletableDeferred<Unit>()
         val dao = FakeCacheDao()
         val cache = TrackCache(
             dao = dao,
-            server = { gate.await(); BODY.toByteArray() },
+            server = { _, into -> gate.await(); into.writeText(BODY) },
             dir = createTempDirectory("trackcache-test").toFile(),
         )
 
