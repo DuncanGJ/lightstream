@@ -100,6 +100,6 @@ With USB debugging on, `scripts/lsctl` installs and drives the tool over `adb`; 
 For the SDK itself, see the [Light SDK repository](https://github.com/lightphone/light-sdk) and the
 SDK documentation kept in [`docs/`](docs).
 
-## Licence
+## License
 
 MIT. See [`LICENSE`](LICENSE).
