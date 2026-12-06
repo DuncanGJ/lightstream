@@ -199,6 +199,7 @@ internal const val IDLE_STOP_MS = 15 * 60_000L
  * stream has a real position, so the session treats it as on-demand. A stream
  * with a moving window stays live.
  */
+@OptIn(UnstableApi::class)
 private class KnownPositionPlayer(player: Player) : ForwardingPlayer(player) {
     override fun isCurrentMediaItemLive(): Boolean =
         sessionTreatsAsLive(super.isCurrentMediaItemLive(), isCurrentMediaItemDynamic)
