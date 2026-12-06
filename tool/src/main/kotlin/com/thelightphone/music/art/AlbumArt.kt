@@ -57,10 +57,21 @@ class AlbumArt(
         return png
     }
 
-    /** Forget every stored cover (Settings → clear metadata cache). */
-    fun clear() {
+    /**
+     * Put the covers of [coverArtIds] on disk, for downloaded tracks: such a track may first play
+     * with no network. A cover that fails is skipped, so a later call retries it.
+     */
+    suspend fun store(coverArtIds: Collection<String>) = withContext(Dispatchers.IO) {
+        coverArtIds.forEach { id ->
+            if (!File(dir, fileNameFor(id)).exists()) try { produce(id) } catch (e: IOException) { }
+        }
+    }
+
+    /** Forget every stored cover except [keep] (Settings → clear metadata cache). */
+    fun clear(keep: Set<String> = emptySet()) {
+        val kept = keep.map(::fileNameFor)
         synchronized(memory) { memory.clear() }
-        dir.listFiles()?.forEach { it.delete() }
+        dir.listFiles()?.filter { it.name !in kept }?.forEach { it.delete() }
     }
 
     private fun fileNameFor(id: String) = id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".png"

@@ -99,4 +99,37 @@ class AlbumArtTest {
         assertEquals(1, f.requests.size, "no refetch")
         Unit
     }
+
+    @Test
+    fun `storing covers fetches only the ones not on disk`() = runBlocking {
+        val f = Fixture()
+        f.art.png("al1")
+
+        f.art.store(listOf("al1", "al2"))
+
+        assertEquals(listOf("al1", "al2"), f.requests.map { it.first })
+        assertTrue(f.dir.resolve("al2.png").exists())
+    }
+
+    @Test
+    fun `storing covers with no network skips them, and a later call fetches them`() = runBlocking {
+        val f = Fixture(unreachable = true)
+
+        f.art.store(listOf("al1"))
+        assertTrue(f.dir.listFiles().isNullOrEmpty())
+
+        f.unreachable = false
+        f.art.store(listOf("al1"))
+        assertTrue(f.dir.resolve("al1.png").exists())
+    }
+
+    @Test
+    fun `clearing keeps the covers it is told to keep`() = runBlocking {
+        val f = Fixture()
+        f.art.store(listOf("al1", "al2"))
+
+        f.art.clear(keep = setOf("al2"))
+
+        assertEquals(listOf("al2.png"), f.dir.listFiles()!!.map { it.name })
+    }
 }
