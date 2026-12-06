@@ -132,6 +132,19 @@ class LibraryRepositoryTest {
         assertEquals(null, offlineRepo.songsPage(2, 2), "an unseen page offline is unavailable, not empty")
     }
 
+    @Test
+    fun `shuffled songs plays every song of the library once`() = runBlocking {
+        val songs = (0 until 250).map { Track("s$it", "T $it", null, null, null, null, null) }
+        val repo = LibraryRepository(FakeLibraryServer(songs = songs), FakeMetadataDao(), now = { 42L })
+
+        val shuffled = repo.shuffledSongs(seed = 1)
+        val ids = (0 until 250).map { shuffled.get(it)?.id }
+
+        assertEquals(songs.map { it.id }.toSet(), ids.toSet())
+        assertTrue(ids != songs.map { it.id }, "library order is not a shuffle")
+        assertEquals(null, shuffled.get(250))
+    }
+
     // --- artistAlbumsNow: decisions must not act on a stale cache ---------------
 
     /** Domain-shaped Album JSON exactly as the repository persists it (no field omitted). */

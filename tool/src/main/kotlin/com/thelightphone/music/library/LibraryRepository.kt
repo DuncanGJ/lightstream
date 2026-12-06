@@ -8,6 +8,7 @@ import com.thelightphone.music.model.Playlist
 import com.thelightphone.music.model.SearchResults
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.queue.PagedSource
+import com.thelightphone.music.queue.ShuffledSource
 import com.thelightphone.music.queue.Source
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlin.random.Random
 
 /** What the [LibraryRepository] asks of the music server: a `MusicServer` in production (ADR-0006). */
 interface LibraryServer {
@@ -120,6 +122,13 @@ class LibraryRepository(
     fun songs(): Source =
         PagedSource("Songs", pageSize = SONGS_PAGE_SIZE) { offset, count -> songsPage(offset, count) }
 
+    /**
+     * Shuffle Songs: the whole library in a random order that [seed] fixes. Whole pages are drawn
+     * at random, [SHUFFLE_SPREAD] at a time, so starting does not wait for a page per track.
+     */
+    fun shuffledSongs(seed: Long = Random.nextLong()): Source =
+        ShuffledSource(songs(), seed, chunkSize = SONGS_PAGE_SIZE, spread = SHUFFLE_SPREAD)
+
     private fun <T> cached(key: String, serializer: KSerializer<T>, fetch: suspend () -> T): Flow<T> =
         flow {
             val cachedJson = dao.get(key)?.json
@@ -150,5 +159,8 @@ class LibraryRepository(
     private companion object {
         const val ALBUM_PAGE_SIZE = 500
         const val SONGS_PAGE_SIZE = 100
+
+        /** Pages mixed into one run of Shuffle Songs: more spreads a run wider and starts slower. */
+        const val SHUFFLE_SPREAD = 4
     }
 }

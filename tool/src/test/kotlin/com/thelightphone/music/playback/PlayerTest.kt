@@ -2,6 +2,7 @@ package com.thelightphone.music.playback
 
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.queue.ListSource
+import com.thelightphone.music.queue.ShuffledSource
 import io.ktor.http.Url
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 private fun track(id: String) = Track(
@@ -645,6 +647,30 @@ class PlayerTest {
         delay(50) // give the overtaken edit a chance to land on the wrong entry
         assertEquals("x", f.controller.nowPlayingId())
         assertEquals(listOf<String?>("a2", "a3"), f.controller.upcomingIds())
+        f.player.release()
+    }
+
+    @Test
+    fun `a Play Next track plays before the rest of a shuffled list`() = runBlocking {
+        val f = Fixture(this)
+        val album = ListSource("A", (1..6).map { track("a$it") })
+        val shuffled = (0 until 6).map { ShuffledSource(album, seed = 7).get(it)!!.id }
+        f.player.playFrom(ShuffledSource(album, seed = 7), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+
+        f.player.addToQueue(track("x"))
+        awaitUntil("queued") { f.player.upcomingIds().firstOrNull() == "x" }
+        assertEquals(listOf("x") + shuffled.drop(1), f.player.upcomingIds())
+
+        val played = mutableListOf(f.player.current.value?.id)
+        repeat(6) { step ->
+            f.controller.completeCurrent()
+            awaitUntil("track ${step + 2} current") { f.player.current.value?.id != played.last() }
+            played.add(f.player.current.value?.id)
+        }
+
+        assertEquals<List<String?>>(listOf(shuffled.first(), "x") + shuffled.drop(1), played)
+        assertNotEquals((1..6).map { "a$it" }, shuffled, "the fixture seed must not give album order")
         f.player.release()
     }
 

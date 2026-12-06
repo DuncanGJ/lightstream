@@ -152,6 +152,15 @@ still waiting when a new Source is picked plays after that Source ends. (No sepa
 "add to end of queue".) With nothing playing, the track goes to the front of the queue and
 playback starts immediately.
 
+### Shuffle
+A [[Source]] that holds the tracks of another Source, each once, in a random order. The order is
+drawn when the Shuffle starts and stays fixed for that [[Queue]], so Repeat All plays the same
+order again, and [[History]] and [[Play Next]] work as for any Source. Shuffle is not a mode: it
+does not reorder a Queue that is already playing, and starting it again draws a new order. An
+album and a playlist are shuffled track by track. **Shuffle Songs** shuffles the whole library
+without loading it: it draws whole pages of the song list at random, four at a time, and mixes
+their tracks, so each run of 400 songs comes from four places in the A→Z list.
+
 ### Playlist
 A named, ordered, server-side list of tracks from the [[Subsonic API (integration surface)]]
 (`getPlaylists` / `getPlaylist`). Can serve as a [[Source]]. Read-only from the Tool in v1.
@@ -234,5 +243,6 @@ blocked; the Tool never touches them, the SDK's service does.
 - **"Queue"** — Spotify bundles several concepts under this word (context, up-next, add-to-queue
   vs play-next, shuffle, repeat). Resolved to a minimal model: a cursor over a [[Source]] plus a
   [[Play Next]] overlay. No separate "playback context" object; the Source *is* the context.
+  [[Shuffle]] is a Source too, not a state of the Queue.
 - **"streaming"** — the user's phrasing "stream music" means the phone is the [[Player]] (audio
   out of the phone, on the go), not a [[Controller]] casting to a home speaker.
