@@ -80,7 +80,7 @@ class SongsViewModelTest {
 
         vm.play(1)
 
-        assertEquals(SongsFilter.All, vm.filter.value)
+        assertEquals(ListFilter.All, vm.filter.value)
         assertEquals(listOf("b", "c", "d"), queued())
     }
 
@@ -88,9 +88,9 @@ class SongsViewModelTest {
     fun `Downloaded lists the downloaded tracks with the server unreachable`() = runTest(dispatcher) {
         val vm = viewModel(offline = true)
 
-        vm.show(SongsFilter.Downloaded)
+        vm.show(ListFilter.Downloaded)
 
-        assertEquals(SongsFilter.Downloaded, vm.filter.value)
+        assertEquals(ListFilter.Downloaded, vm.filter.value)
         assertEquals(listOf("b", "d"), vm.downloaded.value.map { it.id })
     }
 
@@ -99,7 +99,7 @@ class SongsViewModelTest {
         pinned.value = emptyList()
         val vm = viewModel()
 
-        vm.show(SongsFilter.Downloaded)
+        vm.show(ListFilter.Downloaded)
 
         assertEquals(emptyList(), vm.downloaded.value)
     }
@@ -107,7 +107,7 @@ class SongsViewModelTest {
     @Test
     fun `playing from Downloaded queues the downloaded list, not the library`() = runTest(dispatcher) {
         val vm = viewModel(offline = true)
-        vm.show(SongsFilter.Downloaded)
+        vm.show(ListFilter.Downloaded)
 
         vm.play(0)
 
@@ -117,7 +117,7 @@ class SongsViewModelTest {
     @Test
     fun `a removed download leaves the list and the next queue`() = runTest(dispatcher) {
         val vm = viewModel()
-        vm.show(SongsFilter.Downloaded)
+        vm.show(ListFilter.Downloaded)
 
         pinned.value = listOf(track("d"))
         vm.play(0)

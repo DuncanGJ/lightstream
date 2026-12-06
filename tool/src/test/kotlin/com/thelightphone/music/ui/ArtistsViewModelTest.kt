@@ -6,8 +6,10 @@ import com.thelightphone.music.library.FakeMetadataDao
 import com.thelightphone.music.library.LibraryRepository
 import com.thelightphone.music.model.Album
 import com.thelightphone.music.model.Artist
+import com.thelightphone.music.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -26,6 +28,7 @@ private const val CACHED_SINGLE_ALBUM =
 class ArtistsViewModelTest {
 
     private val artist = Artist("ar1", "X", albumCount = 0)
+    private val noPins = MutableStateFlow(emptyList<Track>())
 
     // Main and the repository share one dispatcher, so no load is still running when Main is reset.
     private val dispatcher = UnconfinedTestDispatcher()
@@ -53,7 +56,7 @@ class ArtistsViewModelTest {
 
     @Test
     fun `a single-album artist skips the album level`() = runTest {
-        val vm = ArtistsViewModel(library(albumNames = arrayOf("Only")))
+        val vm = ArtistsViewModel(library(albumNames = arrayOf("Only")), noPins)
 
         val dest = vm.destinationFor(artist)
 
@@ -62,7 +65,7 @@ class ArtistsViewModelTest {
 
     @Test
     fun `a multi-album artist opens the album list`() = runTest {
-        val vm = ArtistsViewModel(library(albumNames = arrayOf("First", "Second")))
+        val vm = ArtistsViewModel(library(albumNames = arrayOf("First", "Second")), noPins)
 
         assertTrue(vm.destinationFor(artist) is ArtistDestination.Albums)
     }
@@ -77,7 +80,7 @@ class ArtistsViewModelTest {
             CACHED_SINGLE_ALBUM, // the artist USED to have one album
             0,
         )
-        val vm = ArtistsViewModel(library(dao, albumNames = arrayOf("Only", "Brand New")))
+        val vm = ArtistsViewModel(library(dao, albumNames = arrayOf("Only", "Brand New")), noPins)
 
         assertTrue(
             vm.destinationFor(artist) is ArtistDestination.Albums,
@@ -89,8 +92,43 @@ class ArtistsViewModelTest {
     fun `offline the decision falls back to the cached albums`() = runTest {
         val dao = FakeMetadataDao()
         dao.rows["artist-albums/ar1"] = MetadataCacheEntity("artist-albums/ar1", CACHED_SINGLE_ALBUM, 0)
-        val vm = ArtistsViewModel(library(dao, offline = true))
+        val vm = ArtistsViewModel(library(dao, offline = true), noPins)
 
         assertTrue(vm.destinationFor(artist) is ArtistDestination.SingleAlbum)
+    }
+
+    @Test
+    fun `with the server failing the downloaded artists and albums come from the pinned tracks`() = runTest {
+        val pinned = MutableStateFlow(
+            listOf(
+                Track("t1", "One", "Ann", "First", "al1", 1, null),
+                Track("t2", "Two", "Bob", "Second", "al2", 1, null),
+            ),
+        )
+        val vm = ArtistsViewModel(library(offline = true), pinned)
+
+        assertEquals(ListFilter.All, vm.show.value)
+        assertEquals(listOf("Ann", "Bob"), vm.downloaded.value.map { it.name })
+        assertEquals(listOf("First", "Second"), vm.downloadedAlbums.value.map { it.name })
+
+        pinned.value = pinned.value.drop(1)
+        assertEquals(listOf("Bob"), vm.downloaded.value.map { it.name })
+    }
+
+    @Test
+    fun `offline a downloaded artist opens on its downloaded albums only`() = runTest {
+        val pinned = MutableStateFlow(
+            listOf(
+                Track("t1", "One", "Ann", "First", "al1", 1, null),
+                Track("t2", "Two", "Bob", "Second", "al2", 1, null),
+            ),
+        )
+        val all = AlbumListViewModel(library(offline = true), artistId = null, pinned)
+        val anns = AlbumListViewModel(library(offline = true), artistId = "Ann", pinned, downloadedOnly = true)
+
+        assertEquals(ListFilter.All, all.show.value)
+        assertEquals(listOf("First", "Second"), all.downloaded.value.map { it.name })
+        assertEquals(ListFilter.Downloaded, anns.show.value)
+        assertEquals(listOf("First"), anns.downloaded.value.map { it.name })
     }
 }

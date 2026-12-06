@@ -10,6 +10,7 @@ import com.thelightphone.music.downloads.GroupPins
 import com.thelightphone.music.library.LibraryRepository
 import com.thelightphone.music.model.Album
 import com.thelightphone.music.model.Artist
+import com.thelightphone.music.model.Playlist
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.playback.Player
 import com.thelightphone.music.server.MusicServer
@@ -94,7 +95,7 @@ object MusicApp {
         session.flatMapLatest { it?.downloads?.pinStates ?: flowOf(emptyMap()) }
             .stateIn(appScope, SharingStarted.Eagerly, emptyMap())
 
-    /** What every album row and artist row reads its download state from. */
+    /** What every album row, artist row and playlist row reads its download state from. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val groupPins: StateFlow<GroupPins> =
         session.flatMapLatest { it?.downloads?.groupPins ?: flowOf(GroupPins()) }
@@ -106,6 +107,12 @@ object MusicApp {
         session.flatMapLatest { it?.trackCache?.pinnedTracks ?: flowOf(emptyList()) }
             .stateIn(appScope, SharingStarted.Eagerly, emptyList())
 
+    /** The playlists downloaded as playlists, by name, with no network. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val downloadedPlaylists: StateFlow<List<Playlist>> =
+        session.flatMapLatest { it?.downloads?.downloadedPlaylists ?: flowOf(emptyList()) }
+            .stateIn(appScope, SharingStarted.Eagerly, emptyList())
+
     // Downloads run in the app scope, so they outlive the screen that asked for them. A failed
     // download leaves the track not downloaded, which is what its row then shows.
     fun pin(track: Track) { session.value?.downloads?.pin(track) }
@@ -113,6 +120,13 @@ object MusicApp {
     fun pinAlbum(album: Album) { session.value?.downloads?.pinAlbum(album) }
 
     fun pinArtist(artist: Artist) { session.value?.downloads?.pinArtist(artist) }
+
+    fun pinPlaylist(playlist: Playlist) { session.value?.downloads?.pinPlaylist(playlist) }
+
+    fun unpinPlaylist(playlistId: String) {
+        val downloads = session.value?.downloads ?: return
+        appScope.launch { downloads.unpinPlaylist(playlistId) }
+    }
 
     fun unpinAlbums(albums: List<Album>) {
         val downloads = session.value?.downloads ?: return
@@ -130,7 +144,7 @@ object MusicApp {
             scope = appScope,
             http = HttpClient(OkHttp),
             db = context.buildDatabase(CacheDatabase::class.java, "trackcache.db") {
-                addMigrations(CacheDatabase.MIGRATION_1_2, CacheDatabase.MIGRATION_2_3)
+                addMigrations(CacheDatabase.MIGRATION_1_2, CacheDatabase.MIGRATION_2_3, CacheDatabase.MIGRATION_3_4)
             },
             metadataDb = context.buildDatabase(MetadataDatabase::class.java, "metadata.db"),
             cacheDir = File(context.filesDir, "trackcache"),

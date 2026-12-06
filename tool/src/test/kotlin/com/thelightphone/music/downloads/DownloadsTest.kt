@@ -1,6 +1,7 @@
 package com.thelightphone.music.downloads
 
 import com.thelightphone.music.cache.FakeCacheDao
+import com.thelightphone.music.cache.FakeDownloadedPlaylistDao
 import com.thelightphone.music.cache.PinState
 import com.thelightphone.music.cache.TrackCache
 import com.thelightphone.music.cache.TrackServer
@@ -9,6 +10,7 @@ import com.thelightphone.music.library.FakeMetadataDao
 import com.thelightphone.music.library.LibraryRepository
 import com.thelightphone.music.model.Album
 import com.thelightphone.music.model.Artist
+import com.thelightphone.music.model.Playlist
 import com.thelightphone.music.model.Track
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +35,7 @@ private val ALBUMS = listOf(FIRST, SECOND)
 private val T1 = track("t1", FIRST.id)
 private val T2 = track("t2", FIRST.id)
 private val T3 = track("t3", SECOND.id)
+private val MIX = Playlist("pl1", "Mix", songCount = 2)
 
 /** An artist with two albums on a server where the tracks in [failing] cannot be downloaded. */
 private class Fixture(
@@ -46,6 +49,7 @@ private class Fixture(
     val libraryServer = FakeLibraryServer(
         artistAlbums = ALBUMS,
         albumTracks = mapOf(FIRST.id to listOf(T1, T2), SECOND.id to listOf(T3)),
+        playlistTracks = mapOf(MIX.id to listOf(T3, T1)),
     )
     val cache = TrackCache(
         dao = FakeCacheDao(),
@@ -63,10 +67,11 @@ private class Fixture(
         },
         dir = createTempDirectory("downloads-test").toFile(),
     )
-    val downloads = Downloads(cache, LibraryRepository(libraryServer, FakeMetadataDao()), scope)
+    val downloads = Downloads(cache, LibraryRepository(libraryServer, FakeMetadataDao()), scope, FakeDownloadedPlaylistDao())
 
     suspend fun awaitAlbum(album: Album, state: GroupPinState) = downloads.groupPins.first { it.album(album) == state }
     suspend fun awaitArtist(state: GroupPinState) = downloads.groupPins.first { it.artist(ARTIST, ALBUMS) == state }
+    suspend fun awaitPlaylist(state: GroupPinState) = downloads.groupPins.first { it.playlist(MIX) == state }
 }
 
 class DownloadsTest {
@@ -169,5 +174,76 @@ class DownloadsTest {
         f.awaitArtist(GroupPinState.All)
 
         assertEquals(GroupPinState.None, f.downloads.groupPins.first().artist(ARTIST, emptyList()))
+    }
+
+    @Test
+    fun `a playlist appears as downloaded only after the playlist itself is downloaded`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        assertEquals(emptyList(), f.downloads.downloadedPlaylists.first())
+
+        f.downloads.pinPlaylist(MIX)
+
+        f.awaitPlaylist(GroupPinState.All)
+        assertEquals(listOf(MIX), f.downloads.downloadedPlaylists.first())
+        assertEquals(listOf(T3, T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+        assertNotNull(f.cache.localPath("t3"))
+    }
+
+    @Test
+    fun `tracks downloaded outside the playlist do not make it appear`() = runBlocking<Unit> {
+        val f = Fixture(this)
+
+        f.downloads.pinArtist(ARTIST)
+
+        val pins = f.awaitArtist(GroupPinState.All)
+        assertEquals(GroupPinState.None, pins.playlist(MIX))
+        assertEquals(emptyList(), f.downloads.downloadedPlaylists.first())
+    }
+
+    @Test
+    fun `a playlist with a track that failed is not recorded`() = runBlocking<Unit> {
+        val f = Fixture(this, failing = setOf("t3"))
+
+        f.downloads.pinPlaylist(MIX)
+
+        f.downloads.pinStates.first { it["t1"] == PinState.Downloaded }
+        assertEquals(GroupPinState.None, f.awaitPlaylist(GroupPinState.None).playlist(MIX))
+        assertEquals(emptyList(), f.downloads.downloadedPlaylists.first())
+    }
+
+    @Test
+    fun `removing a playlist download takes it off the list and keeps its tracks`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+
+        f.downloads.unpinPlaylist(MIX.id)
+
+        f.awaitPlaylist(GroupPinState.None)
+        assertEquals(emptyList(), f.downloads.downloadedPlaylists.first())
+        assertNotNull(f.cache.localPath("t1"))
+        assertNotNull(f.cache.localPath("t3"))
+    }
+
+    @Test
+    fun `a downloaded playlist lists only the tracks still on the phone`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+
+        f.cache.unpin("t3")
+
+        assertEquals(listOf(T1), f.downloads.downloadedPlaylistTracks(MIX.id).first { it.size == 1 })
+        assertEquals(listOf(MIX), f.downloads.downloadedPlaylists.first())
+    }
+
+    @Test
+    fun `a downloaded album lists its downloaded tracks in album order`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pin(T2)
+        f.downloads.pin(T3)
+        f.downloads.pinStates.first { it["t3"] == PinState.Downloaded }
+
+        assertEquals(listOf(T2), f.downloads.downloadedAlbumTracks(FIRST.id).first())
     }
 }

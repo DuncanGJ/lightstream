@@ -208,8 +208,13 @@ copy, but it is outside the [[Rolling cache]]'s budget: eviction, the cache size
 audio cache" all leave it alone. A track is *not downloaded*, *downloading* or *downloaded*.
 An album or an artist is downloaded by the same swipe, one track at a time: it has *none*, *some*
 or *all* of its tracks downloaded, or is *downloading*.
-The Songs screen lists the downloaded tracks by title under "Downloaded", read from the phone
-with no network. That list is the [[Source]] when one of them is played from it.
+A playlist is downloaded by the same swipe on its row, and is *downloaded* only when the person
+downloaded the playlist itself and every track of it arrived: songs downloaded on their own
+never make their playlist downloaded. Removing a playlist's download removes no song.
+Songs, Albums, Artists and Playlists each list what is downloaded under "Downloaded", read from
+the phone with no network: the downloaded tracks by title, the albums and the artists with at
+least one downloaded track, and the downloaded playlists. The downloaded songs are the
+[[Source]] when one of them is played from the Songs screen.
 
 ## Standing constraint (lifted)
 

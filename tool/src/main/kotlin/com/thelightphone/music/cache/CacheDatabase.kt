@@ -64,9 +64,32 @@ interface CacheDao {
     suspend fun clearRolling()
 }
 
-@Database(entities = [CachedTrackEntity::class], version = 3, exportSchema = false)
+/** A playlist the person downloaded as a playlist (ADR-0007). */
+@Entity(tableName = "downloaded_playlist")
+data class DownloadedPlaylistEntity(
+    @PrimaryKey val playlistId: String,
+    val name: String,
+    /** Its tracks as JSON, in playlist order, so it can be listed and played with no network. */
+    val tracks: String,
+)
+
+@Dao
+interface DownloadedPlaylistDao {
+    /** Emits again whenever a playlist download is recorded or removed. */
+    @Query("SELECT * FROM downloaded_playlist")
+    fun all(): Flow<List<DownloadedPlaylistEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: DownloadedPlaylistEntity)
+
+    @Query("DELETE FROM downloaded_playlist WHERE playlistId = :id")
+    suspend fun delete(id: String)
+}
+
+@Database(entities = [CachedTrackEntity::class, DownloadedPlaylistEntity::class], version = 4, exportSchema = false)
 abstract class CacheDatabase : RoomDatabase() {
     abstract fun cacheDao(): CacheDao
+    abstract fun downloadedPlaylistDao(): DownloadedPlaylistDao
 
     companion object {
         /** Adds the pinned flag. Every track cached before it stays, as a rolling copy. */
@@ -82,5 +105,17 @@ abstract class CacheDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE cached_track ADD COLUMN track TEXT")
             }
         }
+
+        /** Adds the downloaded playlists. Every cached and pinned track stays as it was. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(CREATE_DOWNLOADED_PLAYLIST)
+            }
+        }
+
+        /** The statement Room creates the table with on a new install, so a migrated phone matches. */
+        internal const val CREATE_DOWNLOADED_PLAYLIST =
+            "CREATE TABLE IF NOT EXISTS `downloaded_playlist` (`playlistId` TEXT NOT NULL, " +
+                "`name` TEXT NOT NULL, `tracks` TEXT NOT NULL, PRIMARY KEY(`playlistId`))"
     }
 }
