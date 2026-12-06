@@ -116,6 +116,7 @@ class SessionController(
         val library = LibraryRepository(client, metadataDb.metadataDao())
         val session = Session(client, library, player, cache, Downloads(cache, library, scope, db.downloadedPlaylistDao(), creds.serverName()), art)
         _session.value = session
+        scope.launch { session.downloads.refresh() }
         warmArtWith(session)
         return session
     }

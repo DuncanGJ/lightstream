@@ -108,6 +108,7 @@ only songs picked on its screen downloads nothing new. A song removed on the ser
 playlist, and its copy is deleted unless it was downloaded on another screen or another
 downloaded playlist lists it. Opening `Playlists` with the network on renames a downloaded
 playlist that was renamed on the server and removes the download of one that was deleted there.
+Starting the tool with the network on does the same without opening either screen.
 With the network off, none of this happens.
 
 ## Evidence

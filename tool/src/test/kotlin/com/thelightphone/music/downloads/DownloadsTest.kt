@@ -456,6 +456,20 @@ class DownloadsTest {
     }
 
     @Test
+    fun `a refresh brings a downloaded playlist up to date without its screen being opened`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.libraryServer.playlists = listOf(MIX)
+        f.serverLists(MIX, T3, T1, T2)
+
+        f.downloads.refresh()
+
+        f.awaitSongs(MIX, listOf(T3, T1, T2))
+        f.awaitDownloaded("t2")
+    }
+
+    @Test
     fun `a playlist with hand-picked songs lists a song added on the server and does not download it`() = runBlocking<Unit> {
         val f = Fixture(this)
         f.downloads.pin(T3, from = MIX)

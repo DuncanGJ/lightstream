@@ -111,8 +111,13 @@ brought up to date each time the server answers.
 of a downloaded playlist and the server answers: when the playlist's screen opens under "All",
 and when the person downloads the playlist or a song on its screen. The record takes the
 server's song list and its order. Each time the Playlists screen gets the list of playlists from
-the server, each record takes the playlist's name. The tool asks the server at no other time: it
-has no background job, so a playlist the person does not open is not brought up to date.
+the server, each record takes the playlist's name.
+
+The tool also asks when it starts, and when the server is saved in Settings: once for the list
+of playlists, and once for each downloaded playlist. The owner asked for this on 2026-12-06. A
+person who adds songs to a road trip playlist at home should find them on the phone after
+opening the tool, without opening the playlist. The tool asks at no other time and runs no
+timed job, to spare the battery and the network.
 
 **A playlist downloaded as a whole downloads the songs added on the server.** A playlist is
 *whole* when the person downloaded it from the playlist row. The record stores that. A song that

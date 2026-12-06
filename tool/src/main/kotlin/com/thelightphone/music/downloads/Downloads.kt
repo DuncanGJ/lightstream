@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
@@ -150,6 +151,16 @@ class Downloads(
     /** The Library's song list of a playlist. A downloaded playlist follows each answer from the server. */
     fun playlistTracks(playlistId: String): Flow<List<Track>> =
         library.playlistTracks(playlistId) { followTracks(playlistId, it) }
+
+    /**
+     * Asks the server for the playlists and for the song list of each downloaded playlist, so
+     * the downloaded playlists follow the server without the person opening them. It makes one
+     * request, and one more per downloaded playlist. A request that fails changes nothing.
+     */
+    suspend fun refresh() {
+        playlists().collect()
+        records.first().forEach { playlistTracks(it.playlist.id).collect() }
+    }
 
     /** The downloaded tracks of an album in album order, read from the phone only. */
     fun downloadedAlbumTracks(albumId: String): Flow<List<Track>> = cache.pinnedTracks.map { pinned ->
