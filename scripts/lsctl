@@ -32,6 +32,7 @@ On failure it prints a message on stderr and exits non-zero.
                      Wait until a node matching <text> is on screen, or is gone.
   screenshot <path>  Save a PNG of the screen.
   logs               Print recent logcat lines of the tool's process.
+  covers             List the album covers stored on the phone.
   cleanup            Stop the tool and remove the dump file from the phone.
 
 Run scripts/lsctl <subcommand> --help for details.
@@ -137,6 +138,14 @@ Usage: scripts/lsctl logs
 
 Prints the last 200 logcat lines of the tool's process: {"pid":..,"lines":[..]}.
 Exits non-zero when the tool is not running; run launch first.
+EOF
+    ;;
+    covers) cat <<'EOF'
+Usage: scripts/lsctl covers
+
+Lists the album covers the tool has stored, which are the covers it can show with no network:
+{"covers":["<cover id>.png",..]}. It needs a debug build, because it reads the tool's private files.
+Set LSCTL_COVERS_LIST to a file with one name per line to print that file instead of the phone.
 EOF
     ;;
     cleanup) cat <<'EOF'
@@ -372,6 +381,18 @@ logs)
     adb logcat -d -t 200 --pid="$pid" | tr -d '\r' | PID=$pid awk "$AWK_JSTR"'
         BEGIN { printf "{\"pid\":%s,\"lines\":[", ENVIRON["PID"] }
         { printf "%s%s", sep, jstr($0); sep = "," }
+        END { print "]}" }'
+    ;;
+covers)
+    if [ -n "${LSCTL_COVERS_LIST:-}" ]; then
+        cat "$LSCTL_COVERS_LIST"
+    else
+        need_phone
+        adb shell run-as "$PKG" ls files/coverart 2> /dev/null ||
+            die "could not read the covers of $PKG. Install a debug build with scripts/lsctl install."
+    fi | tr -d '\r' | awk "$AWK_JSTR"'
+        BEGIN { printf "{\"covers\":[" }
+        NF { printf "%s%s", sep, jstr($0); sep = "," }
         END { print "]}" }'
     ;;
 cleanup)

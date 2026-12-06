@@ -48,6 +48,7 @@ scripts/lsctl tap Albums    # taps the node whose text or content description ma
 scripts/lsctl back
 scripts/lsctl media previous                  # a media key, as a car or headset sends it
 scripts/lsctl session                         # what the media session says is playing
+scripts/lsctl covers                          # the album covers stored on the phone
 scripts/lsctl wake                            # screen on, lock screen dismissed
 scripts/lsctl swipe 540 1000 540 300          # drag in screen pixels: scroll, scrub, swipe a row
 scripts/lsctl wait "Loading…" --gone          # until no node matches; default timeout 15 seconds

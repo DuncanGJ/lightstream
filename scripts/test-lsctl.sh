@@ -6,7 +6,7 @@ xml=$(mktemp)
 trap 'rm -f "$xml"' EXIT
 
 "$here/lsctl" --help > /dev/null || { echo "FAIL: --help"; exit 1; }
-for c in doctor install launch dump tap back media session wake swipe wait screenshot logs cleanup; do
+for c in doctor install launch dump tap back media session wake swipe wait screenshot logs covers cleanup; do
     "$here/lsctl" "$c" --help | grep -q "^Usage: scripts/lsctl $c" || { echo "FAIL: $c --help"; exit 1; }
 done
 
@@ -40,4 +40,8 @@ EOF
 want='{"state":"PLAYING","positionMs":51243,"description":"Say \"Hi\", An Artist, An Album"}'
 got=$(LSCTL_SESSION_DUMP="$xml" "$here/lsctl" session)
 [ "$got" = "$want" ] || { echo "FAIL: session parser"; echo "want $want"; echo "got  $got"; exit 1; }
+printf 'al-1.png\nal-2.png\n' > "$xml"
+want='{"covers":["al-1.png","al-2.png"]}'
+got=$(LSCTL_COVERS_LIST="$xml" "$here/lsctl" covers)
+[ "$got" = "$want" ] || { echo "FAIL: covers list"; echo "want $want"; echo "got  $got"; exit 1; }
 echo ok
