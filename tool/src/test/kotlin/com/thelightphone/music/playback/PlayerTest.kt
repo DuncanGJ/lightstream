@@ -655,6 +655,25 @@ class PlayerTest {
     }
 
     @Test
+    fun `an edit made while a skip resolves reaches the session`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"), track("a3"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        val hold = CompletableDeferred<Unit>().also { f.cache.hold = it }
+
+        f.player.skipNext()
+        awaitUntil("skipped") { f.player.current.value?.id == "a2" }
+        f.player.addToQueue(track("x")) // the skip's window was built without x
+        awaitUntil("queued") { f.player.upcomingIds() == listOf("x", "a3") }
+        hold.complete(Unit)
+
+        awaitUntil("a2 playing") { f.controller.nowPlayingId() == "a2" }
+        awaitUntil("the session holds x next") { f.controller.upcomingIds() == listOf("x", "a3") }
+        assertEquals(2, f.controller.windows.size, "the edit is handed over in place, without restarting a2")
+        f.player.release()
+    }
+
+    @Test
     fun `a Play Next track plays before the rest of a shuffled list`() = runBlocking {
         val f = Fixture(this)
         val album = ListSource("A", (1..6).map { track("a$it") })

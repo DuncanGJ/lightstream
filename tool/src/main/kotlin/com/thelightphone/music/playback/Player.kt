@@ -349,6 +349,7 @@ class Player(
         val window = behind + tracks
         pendingWindow = window
         pendingUpcoming = null
+        windowStale = false // before resolving, so an edit made meanwhile stays marked
         try {
             val playable = window.map { playable(it) }
             if (pendingWindow !== window) return
@@ -359,10 +360,10 @@ class Player(
         leaving.value = null
         windowIndex = behind.size
         windowSize = behind.size + tracks.size
-        windowStale = false
         cache.touch(tracks.first().id)
         refreshUpcoming()
         refreshPrefetch()
+        if (windowStale) syncUpcoming()
     }
 
     private suspend fun playable(track: Track) =
