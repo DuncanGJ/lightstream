@@ -92,6 +92,14 @@ open row shows a node with the content description `download`,
 or `downloaded` and `remove download`; `tap` them by that description. At rest a downloaded row
 has a `downloaded` node and a downloading row a `downloading` node.
 
+A playlist is under `Downloaded` once something was downloaded from it: its own row, or a song
+row on its screen under `All`. A song downloaded on any other screen does not put it there. A
+playlist row has the `downloaded` node only when every song of the playlist is on the phone; with
+a part of them it has no node at rest, and the open row shows `download` and `remove download`.
+`remove download` on a playlist row deletes the songs that were downloaded from the playlist and
+keeps the songs that were downloaded on another screen, with their album or artist, or that
+another downloaded playlist lists.
+
 ## Evidence
 
 A proof shows the action and the state it produced, on the real user path:

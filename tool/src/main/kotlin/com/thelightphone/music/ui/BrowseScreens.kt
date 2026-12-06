@@ -289,7 +289,7 @@ class AlbumListScreen(
 
 sealed interface TrackListRequest {
     data class Album(val id: String) : TrackListRequest
-    data class PlaylistTracks(val id: String) : TrackListRequest
+    data class PlaylistTracks(val playlist: Playlist) : TrackListRequest
 
     /** The downloaded tracks of an album, read from the phone. */
     data class DownloadedAlbum(val id: String) : TrackListRequest
@@ -314,7 +314,7 @@ class TrackListViewModel(
         viewModelScope.launch {
             val flow = when (request) {
                 is TrackListRequest.Album -> library.albumTracks(request.id)
-                is TrackListRequest.PlaylistTracks -> library.playlistTracks(request.id)
+                is TrackListRequest.PlaylistTracks -> library.playlistTracks(request.playlist.id)
                 is TrackListRequest.DownloadedAlbum -> downloads.downloadedAlbumTracks(request.id)
                 is TrackListRequest.DownloadedPlaylist -> downloads.downloadedPlaylistTracks(request.id)
             }
@@ -347,6 +347,7 @@ class TrackListScreen(
     override fun Content() {
         val tracks by viewModel.tracks.collectAsState()
         val loaded by viewModel.loaded.collectAsState()
+        val playlist = (request as? TrackListRequest.PlaylistTracks)?.playlist
 
         MusicScaffold(
             title = title,
@@ -361,6 +362,7 @@ class TrackListScreen(
                         track = track,
                         onPlay = { viewModel.play(index) },
                         onQueue = { viewModel.queue(track) },
+                        onPin = { MusicApp.pin(track, from = playlist) },
                     )
                 }
             }
@@ -423,7 +425,7 @@ class PlaylistsScreen(sealedActivity: SealedLightActivity) :
             ) {
                 items(shown) { playlist ->
                     val request = when (show) {
-                        ListFilter.All -> TrackListRequest.PlaylistTracks(playlist.id)
+                        ListFilter.All -> TrackListRequest.PlaylistTracks(playlist)
                         ListFilter.Downloaded -> TrackListRequest.DownloadedPlaylist(playlist.id)
                     }
                     SwipeRow(

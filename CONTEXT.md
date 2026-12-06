@@ -218,9 +218,15 @@ copy, but it is outside the [[Rolling cache]]'s budget: eviction, the cache size
 audio cache" all leave it alone. A track is *not downloaded*, *downloading* or *downloaded*.
 An album or an artist is downloaded by the same swipe, one track at a time: it has *none*, *some*
 or *all* of its tracks downloaded, or is *downloading*.
-A playlist is downloaded by the same swipe on its row, and is *downloaded* only when the person
-downloaded the playlist itself and every track of it arrived: songs downloaded on their own
-never make their playlist downloaded. Removing a playlist's download removes no song.
+A playlist is *downloaded* when the person downloaded something from it: the playlist's row, or
+one song's row on the playlist's screen (ADR-0008). The phone then keeps the playlist's name and
+song list, and the playlist has *none*, *some* or *all* of those songs downloaded, whatever put
+each song on the phone. Songs downloaded anywhere else never make their playlist downloaded.
+Each pinned download is an *own download* (asked for outside a playlist, or with its album or
+artist) or a *playlist download* (asked for from a playlist). An own download stays one while the
+copy exists. Removing a playlist's download deletes its playlist downloads that no other
+downloaded playlist lists, and no own download. A playlist stops being downloaded when its last
+song leaves the phone.
 Songs, Albums, Artists and Playlists each list what is downloaded under "Downloaded", read from
 the phone with no network: the downloaded tracks by title, the albums and the artists with at
 least one downloaded track, and the downloaded playlists. The downloaded songs are the

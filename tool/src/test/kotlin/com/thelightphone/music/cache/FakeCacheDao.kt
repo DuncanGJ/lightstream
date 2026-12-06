@@ -14,7 +14,8 @@ class FakeCacheDao : CacheDao {
 
     override suspend fun get(id: String): CachedTrackEntity? = rows.value[id]
     override suspend fun insertIfAbsent(entity: CachedTrackEntity) = rows.update { mapOf(entity.trackId to entity) + it }
-    override suspend fun pin(id: String, track: String) = change(id) { it.copy(pinned = true, track = track) }
+    override suspend fun pin(id: String, track: String, reason: PinReason) =
+        change(id) { it.copy(pinned = true, track = track, reason = reason) }
     override fun pinnedIds(): Flow<List<String>> = rows.map { all -> all.values.filter { it.pinned }.map { it.trackId } }
     override fun pinnedTracks(): Flow<List<String>> =
         rows.map { all -> all.values.filter { it.pinned }.mapNotNull { it.track } }
