@@ -78,6 +78,11 @@ data class DownloadedPlaylistEntity(
      * songs on its screen. Only a whole playlist downloads songs added on the server.
      */
     @ColumnInfo(defaultValue = "0") val whole: Boolean = false,
+    /**
+     * Names the server the playlist was last read from, as [com.thelightphone.music.downloads.Downloads]
+     * is given it. Empty for a playlist recorded before the column existed.
+     */
+    @ColumnInfo(defaultValue = "") val server: String = "",
 )
 
 @Dao
@@ -128,16 +133,18 @@ abstract class CacheDatabase : RoomDatabase() {
         }
 
         /**
-         * Adds whether a playlist was downloaded as a whole. Every playlist recorded before it
-         * counts as hand-picked, so no update downloads a song the person did not ask for.
+         * Adds whether a playlist was downloaded as a whole, and which server it belongs to.
+         * Every playlist recorded before it counts as hand-picked, so no update downloads a song
+         * the person did not ask for, and belongs to no server, so no server's answer removes it.
          */
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE downloaded_playlist ADD COLUMN $WHOLE_COLUMN")
+                db.execSQL("ALTER TABLE downloaded_playlist ADD COLUMN $SERVER_COLUMN")
             }
         }
 
-        /** The table as version 4 created it. [WHOLE_COLUMN] was added to it later. */
+        /** The table as version 4 created it. [WHOLE_COLUMN] and [SERVER_COLUMN] were added to it later. */
         internal const val CREATE_DOWNLOADED_PLAYLIST =
             "CREATE TABLE IF NOT EXISTS `downloaded_playlist` (`playlistId` TEXT NOT NULL, " +
                 "`name` TEXT NOT NULL, `tracks` TEXT NOT NULL, PRIMARY KEY(`playlistId`))"
@@ -147,5 +154,8 @@ abstract class CacheDatabase : RoomDatabase() {
 
         /** The column as Room declares it on a new install, so a migrated phone matches. */
         internal const val WHOLE_COLUMN = "`whole` INTEGER NOT NULL DEFAULT 0"
+
+        /** The column as Room declares it on a new install, so a migrated phone matches. */
+        internal const val SERVER_COLUMN = "`server` TEXT NOT NULL DEFAULT ''"
     }
 }

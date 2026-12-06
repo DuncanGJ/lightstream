@@ -81,14 +81,19 @@ data class GroupPins(
  * A record follows the playlist on the server. [playlists] and [playlistTracks] are the Library's
  * lists, and each answer the server gives through them, or to a download from the playlist,
  * updates the records. A cached copy and a failed request change nothing.
+ *
+ * [server] names the server the Library reads. Each record keeps the name of the server it was
+ * last read from, and a list of playlists removes only the records of its own server. A change
+ * of server therefore deletes nothing.
  */
 class Downloads(
     private val cache: TrackCache,
     private val library: LibraryRepository,
     private val scope: CoroutineScope,
     private val playlists: DownloadedPlaylistDao,
+    private val server: String,
 ) {
-    private class Record(val playlist: Playlist, val tracks: List<Track>, val whole: Boolean) {
+    private class Record(val playlist: Playlist, val tracks: List<Track>, val whole: Boolean, val server: String) {
         fun onPhone(pinned: Set<String>): List<Track> = tracks.filter { it.id in pinned }
     }
 
@@ -102,7 +107,7 @@ class Downloads(
     private val records: Flow<List<Record>> = playlists.all().map { rows ->
         rows.map { row ->
             val tracks = runCatching { json.decodeFromString(trackList, row.tracks) }.getOrDefault(emptyList())
-            Record(Playlist(row.playlistId, row.name, tracks.size), tracks, row.whole)
+            Record(Playlist(row.playlistId, row.name, tracks.size), tracks, row.whole, row.server)
         }
     }
 
@@ -263,8 +268,8 @@ class Downloads(
 
     /**
      * Brings the records up to date with [onServer], the playlists the server just sent. A
-     * recorded playlist takes its new name, and one the server no longer has is removed as
-     * [unpinPlaylist] removes it.
+     * recorded playlist takes its new name, and one of this [server] that the server no longer
+     * has is removed as [unpinPlaylist] removes it. A record of another server, or of none, stays.
      *
      * It does nothing when [onServer] is empty: a server that lists no playlist at all is more
      * often a fault than a person who deleted every playlist.
@@ -275,7 +280,7 @@ class Downloads(
         records.first().forEach { record ->
             val name = names[record.playlist.id]
             when {
-                name == null -> unpinPlaylist(record.playlist.id)
+                name == null -> if (record.server == server) unpinPlaylist(record.playlist.id)
                 name != record.playlist.name -> save(record.playlist.id, name, record.tracks, record.whole)
             }
         }
@@ -295,7 +300,7 @@ class Downloads(
         records.first().firstOrNull { it.playlist.id == playlistId }
 
     private suspend fun save(playlistId: String, name: String, tracks: List<Track>, whole: Boolean) =
-        playlists.upsert(DownloadedPlaylistEntity(playlistId, name, json.encodeToString(trackList, tracks), whole))
+        playlists.upsert(DownloadedPlaylistEntity(playlistId, name, json.encodeToString(trackList, tracks), whole, server))
 
     /** A track that fails does not stop the ones after it. */
     private suspend fun pinEach(tracks: List<Track>, reason: PinReason = PinReason.Own) =

@@ -146,9 +146,11 @@ the playlist was downloaded. Hand-picked is the choice that downloads nothing th
 ask for. Such a playlist becomes whole when the person downloads it from its row again, which a
 fully downloaded row offers only after its download is removed.
 
-One limit is known. The record does not say which server a playlist belongs to. After a change
-of server in Settings, the first list of playlists from the new server lacks every playlist of
-the old one, and their downloads are removed.
+**A change of server deletes nothing.** The list of playlists from a new server lacks every
+playlist of the old one. Following it would remove every downloaded playlist. Each record
+therefore names the server it was last read from, and a list of playlists removes only the
+records of its own server. A record made before this was built names no server. It is never
+removed this way until its song list is read from a server again.
 
 ## The case left unsolved
 

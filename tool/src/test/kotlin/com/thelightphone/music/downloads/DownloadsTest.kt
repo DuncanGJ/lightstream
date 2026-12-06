@@ -47,6 +47,7 @@ private class Fixture(
     failing: Set<String> = emptySet(),
     gate: CompletableDeferred<Unit> = CompletableDeferred(Unit),
 ) {
+    val playlistDao = FakeDownloadedPlaylistDao()
     val requested = CopyOnWriteArrayList<String>()
     private val running = AtomicInteger()
     val mostAtOnce = AtomicInteger()
@@ -71,7 +72,7 @@ private class Fixture(
         },
         dir = createTempDirectory("downloads-test").toFile(),
     )
-    val downloads = Downloads(cache, LibraryRepository(libraryServer, FakeMetadataDao()), scope, FakeDownloadedPlaylistDao())
+    val downloads = Downloads(cache, LibraryRepository(libraryServer, FakeMetadataDao()), scope, playlistDao, server = "home")
 
     suspend fun awaitAlbum(album: Album, state: GroupPinState) = downloads.groupPins.first { it.album(album) == state }
     suspend fun awaitArtist(state: GroupPinState) = downloads.groupPins.first { it.artist(ARTIST, ALBUMS) == state }
@@ -603,6 +604,21 @@ class DownloadsTest {
         assertEquals(GroupPinState.None, f.downloads.groupPins.first().playlist(MIX))
         assertNull(f.cache.localPath("t3"))
         assertNull(f.cache.localPath("t1"))
+    }
+
+    @Test
+    fun `the playlists of another server remove no download`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        val other = FakeLibraryServer(playlists = listOf(DRIVE))
+        val onOther = Downloads(f.cache, LibraryRepository(other, FakeMetadataDao()), this, f.playlistDao, server = "other")
+
+        onOther.playlists().collect()
+
+        assertEquals(listOf(MIX), f.downloads.downloadedPlaylists.first())
+        assertNotNull(f.cache.localPath("t3"))
+        assertNotNull(f.cache.localPath("t1"))
     }
 
     @Test

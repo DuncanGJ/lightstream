@@ -399,7 +399,7 @@ class PlaylistsScreen(sealedActivity: SealedLightActivity) :
     override val viewModelClass: Class<PlaylistsViewModel>
         get() = PlaylistsViewModel::class.java
 
-    override fun createViewModel() = PlaylistsViewModel(MusicApp.requireSession().downloads,MusicApp.downloadedPlaylists)
+    override fun createViewModel() = PlaylistsViewModel(MusicApp.requireSession().downloads, MusicApp.downloadedPlaylists)
 
     @Composable
     override fun Content() {

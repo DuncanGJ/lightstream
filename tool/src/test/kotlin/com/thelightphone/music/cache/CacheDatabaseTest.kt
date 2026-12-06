@@ -14,7 +14,7 @@ class CacheDatabaseTest {
     @Test
     fun `migrations 3 to 4 and 5 to 6 make the table Room generates for the playlist entity`() {
         val migrated = CacheDatabase.CREATE_DOWNLOADED_PLAYLIST
-            .replace(", PRIMARY KEY", ", ${CacheDatabase.WHOLE_COLUMN}, PRIMARY KEY")
+            .replace(", PRIMARY KEY", ", ${CacheDatabase.WHOLE_COLUMN}, ${CacheDatabase.SERVER_COLUMN}, PRIMARY KEY")
         assertContains(generated, migrated)
     }
 
