@@ -1,8 +1,8 @@
 [tool]
 id = "io.github.duncangj.lightstream"
 label = "LightStream"
-versionCode = 8
-versionName = "0.4.0"
+versionCode = 9
+versionName = "0.5.0"
 # ACCESS_NETWORK_STATE lets error text tell "no data connection" from "server unreachable".
 permissions = ["android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"]
 # Detached playback: the SDK's tool-owned MediaSessionService keeps music going after the
