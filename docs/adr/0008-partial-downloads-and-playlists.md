@@ -1,7 +1,8 @@
 # Partial downloads and playlists
 
 Status: direction set by the owner on 2026-12-06. Built by TASK-67, in the change that added this
-record. TASK-68 stays open for the questions at the end.
+record. TASK-68 stays open for the questions at the end. "A downloaded playlist follows the
+server" was decided by the owner later the same day and built by TASK-70.
 
 This record explains how downloads behave when a person holds only part of an album, an artist,
 or a playlist. It changes three decisions of ADR-0007, listed under "What changes from ADR-0007".
@@ -101,6 +102,54 @@ One case that the owner did not rule on is decided here, as the choice that dele
 Songs downloaded before this is built have no recorded reason. They count as own downloads, so
 no update can delete them through a playlist.
 
+## A downloaded playlist follows the server
+
+The server is the source of truth for what a playlist is. The phone's record is a copy that is
+brought up to date each time the server answers.
+
+**When the record is brought up to date.** Each time the tool asks the server for the song list
+of a downloaded playlist and the server answers: when the playlist's screen opens under "All",
+and when the person downloads the playlist or a song on its screen. The record takes the
+server's song list and its order. Each time the Playlists screen gets the list of playlists from
+the server, each record takes the playlist's name. The tool asks the server at no other time: it
+has no background job, so a playlist the person does not open is not brought up to date.
+
+**A playlist downloaded as a whole downloads the songs added on the server.** A playlist is
+*whole* when the person downloaded it from the playlist row. The record stores that. A song that
+is new to the record is downloaded as a playlist download. A song that was in the record and
+that the person removed from the phone is not new, so it does not come back. If the download of
+a new song fails, the playlist row reads *some*, and the download arrow on the row fetches it.
+
+**A playlist with hand-picked songs only updates its membership.** A playlist is *hand-picked*
+when the person only downloaded songs on its screen. A song added on the server joins the
+record and is not downloaded. It is listed in the downloaded playlist when it is on the phone for
+another reason. Downloading the playlist from its row makes it whole.
+
+**A song removed on the server leaves the downloaded playlist.** Its copy is deleted only under
+the removal rule above: it is a playlist download, and no other downloaded playlist lists it. An
+own download is never deleted this way.
+
+**A playlist deleted on the server has its download removed**, under the same removal rule, as
+if the person had removed it from the row. This happens only when the server answers with a list
+of playlists that lacks it.
+
+**When in doubt, nothing changes.** Three cases change nothing on the phone:
+
+- The server fails or cannot be reached. A list read from the Metadata cache is never followed.
+- The server answers with no playlists at all. That is more often a fault than a person who
+  deleted every playlist.
+- The server answers with no songs for a playlist. This case was not ruled on by the owner and is
+  decided here as the choice that deletes less.
+
+**Playlists recorded before this was built count as hand-picked.** The record did not say how
+the playlist was downloaded. Hand-picked is the choice that downloads nothing the person did not
+ask for. Such a playlist becomes whole when the person downloads it from its row again, which a
+fully downloaded row offers only after its download is removed.
+
+One limit is known. The record does not say which server a playlist belongs to. After a change
+of server in Settings, the first list of playlists from the new server lacks every playlist of
+the old one, and their downloads are removed.
+
 ## The case left unsolved
 
 The person downloads a playlist, or songs from its screen. Later they want one of those songs
@@ -120,10 +169,11 @@ downloaded row, such as "keep". Downloading the song's album is the way around i
   request starts, and the row reads *some* until the missing songs arrive.
 - ADR-0007 says removing a playlist's download removes no song, because nothing records why a
   song is pinned. The reason is now recorded, and playlist-download songs are deleted.
+- ADR-0007 says the record is a copy from the day of the download. The record now follows the
+  playlist on the server. See "A downloaded playlist follows the server".
 
-These parts of ADR-0007 stay: the record is a copy from the day of the download, a song picked
-outside a playlist never makes the playlist appear, and an album or an artist is listed with at
-least one downloaded song.
+These parts of ADR-0007 stay: a song picked outside a playlist never makes the playlist appear,
+and an album or an artist is listed with at least one downloaded song.
 
 ## Open questions
 
@@ -131,9 +181,6 @@ least one downloaded song.
   disappear. Until that is decided, the plan is that the record is deleted with the last song. A
   kept record with no songs would make the playlist reappear when one of its songs is later
   downloaded from Songs, and the person would not know why.
-- **A playlist that changed on the server.** The record is a copy. A song added to the playlist
-  later is neither downloaded nor listed, and a second swipe does not fetch it. A refresh rule is
-  needed: when the playlist's screen opens online, or on the next swipe.
 - **"Keep" on a downloaded song.** See "The case left unsolved".
 - **An album that is partly downloaded.** It is listed under "Downloaded" with no mark. Whether
   the row should say how much is on the phone is not decided.

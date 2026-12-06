@@ -97,17 +97,25 @@ class LibraryRepository(
             subsonic.getAlbumTracks(albumId)
         }
 
-    fun playlists(): Flow<List<Playlist>> =
-        cached("playlists", ListSerializer(Playlist.serializer())) { subsonic.getPlaylists() }
+    /**
+     * [onAnswer] is given each list the server sends, changed or not, before it is emitted. It is
+     * never given a cached copy, and it is not called when the server fails.
+     */
+    fun playlists(onAnswer: suspend (List<Playlist>) -> Unit = {}): Flow<List<Playlist>> =
+        cached("playlists", ListSerializer(Playlist.serializer()), onAnswer) { subsonic.getPlaylists() }
 
-    fun playlistTracks(playlistId: String): Flow<List<Track>> =
-        cached("playlist-tracks/$playlistId", ListSerializer(Track.serializer())) {
+    /** [onAnswer] is as in [playlists]. */
+    fun playlistTracks(playlistId: String, onAnswer: suspend (List<Track>) -> Unit = {}): Flow<List<Track>> =
+        cached("playlist-tracks/$playlistId", ListSerializer(Track.serializer()), onAnswer) {
             subsonic.getPlaylistTracks(playlistId)
         }
 
-    /** The freshest available track list of a playlist, as [artistAlbumsNow] is for an artist. */
-    suspend fun playlistTracksNow(playlistId: String): List<Track>? =
-        freshest("playlist-tracks/$playlistId", ListSerializer(Track.serializer())) {
+    /**
+     * The freshest available track list of a playlist, as [artistAlbumsNow] is for an artist.
+     * [onAnswer] is as in [playlists].
+     */
+    suspend fun playlistTracksNow(playlistId: String, onAnswer: suspend (List<Track>) -> Unit = {}): List<Track>? =
+        freshest("playlist-tracks/$playlistId", ListSerializer(Track.serializer()), onAnswer) {
             subsonic.getPlaylistTracks(playlistId)
         }
 
@@ -135,7 +143,12 @@ class LibraryRepository(
     fun shuffledSongs(seed: Long = Random.nextLong()): Source =
         ShuffledSource(songs(), seed, chunkSize = SONGS_PAGE_SIZE, spread = SHUFFLE_SPREAD)
 
-    private fun <T> cached(key: String, serializer: KSerializer<T>, fetch: suspend () -> T): Flow<T> =
+    private fun <T> cached(
+        key: String,
+        serializer: KSerializer<T>,
+        onAnswer: suspend (T) -> Unit = {},
+        fetch: suspend () -> T,
+    ): Flow<T> =
         flow {
             val cachedJson = dao.get(key)?.json
             if (cachedJson != null) {
@@ -144,6 +157,7 @@ class LibraryRepository(
                     ?.let { emit(it) }
             }
             val fresh = runCatching { fetch() }.getOrNull() ?: return@flow
+            onAnswer(fresh)
             val freshJson = json.encodeToString(serializer, fresh)
             if (freshJson == cachedJson) return@flow // unchanged: don't churn the UI
             dao.upsert(MetadataCacheEntity(key, freshJson, now()))
@@ -151,10 +165,16 @@ class LibraryRepository(
         }.flowOn(io)
 
     /** Network-first: persist and return fresh, else fall back to the cache, else null. */
-    private suspend fun <T> freshest(key: String, serializer: KSerializer<T>, fetch: suspend () -> T): T? =
+    private suspend fun <T> freshest(
+        key: String,
+        serializer: KSerializer<T>,
+        onAnswer: suspend (T) -> Unit = {},
+        fetch: suspend () -> T,
+    ): T? =
         withContext(io) {
             val fresh = runCatching { fetch() }.getOrNull()
             if (fresh != null) {
+                onAnswer(fresh)
                 dao.upsert(MetadataCacheEntity(key, json.encodeToString(serializer, fresh), now()))
                 fresh
             } else {

@@ -227,6 +227,12 @@ artist) or a *playlist download* (asked for from a playlist). An own download st
 copy exists. Removing a playlist's download deletes its playlist downloads that no other
 downloaded playlist lists, and no own download. A playlist stops being downloaded when its last
 song leaves the phone.
+A downloaded playlist follows the playlist on the server: each answer from the server updates
+its name, its song list and the order, and a failed request changes nothing. A playlist
+downloaded from its row is *whole* and also downloads the songs added on the server. A playlist
+with only songs picked on its screen is *hand-picked* and downloads nothing new. A song removed
+on the server, or a playlist deleted there, is removed the way the person removes a playlist's
+download.
 Songs, Albums, Artists and Playlists each list what is downloaded under "Downloaded", read from
 the phone with no network: the downloaded tracks by title, the albums and the artists with at
 least one downloaded track, and the downloaded playlists. The downloaded songs are the

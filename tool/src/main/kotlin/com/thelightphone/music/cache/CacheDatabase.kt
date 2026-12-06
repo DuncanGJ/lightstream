@@ -73,6 +73,11 @@ data class DownloadedPlaylistEntity(
     val name: String,
     /** Its tracks as JSON, in playlist order, so it can be listed and played with no network. */
     val tracks: String,
+    /**
+     * True when the person downloaded the playlist from its row, false when they only picked
+     * songs on its screen. Only a whole playlist downloads songs added on the server.
+     */
+    @ColumnInfo(defaultValue = "0") val whole: Boolean = false,
 )
 
 @Dao
@@ -88,7 +93,7 @@ interface DownloadedPlaylistDao {
     suspend fun delete(id: String)
 }
 
-@Database(entities = [CachedTrackEntity::class, DownloadedPlaylistEntity::class], version = 5, exportSchema = false)
+@Database(entities = [CachedTrackEntity::class, DownloadedPlaylistEntity::class], version = 6, exportSchema = false)
 abstract class CacheDatabase : RoomDatabase() {
     abstract fun cacheDao(): CacheDao
     abstract fun downloadedPlaylistDao(): DownloadedPlaylistDao
@@ -122,12 +127,25 @@ abstract class CacheDatabase : RoomDatabase() {
             }
         }
 
-        /** The statement Room creates the table with on a new install, so a migrated phone matches. */
+        /**
+         * Adds whether a playlist was downloaded as a whole. Every playlist recorded before it
+         * counts as hand-picked, so no update downloads a song the person did not ask for.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloaded_playlist ADD COLUMN $WHOLE_COLUMN")
+            }
+        }
+
+        /** The table as version 4 created it. [WHOLE_COLUMN] was added to it later. */
         internal const val CREATE_DOWNLOADED_PLAYLIST =
             "CREATE TABLE IF NOT EXISTS `downloaded_playlist` (`playlistId` TEXT NOT NULL, " +
                 "`name` TEXT NOT NULL, `tracks` TEXT NOT NULL, PRIMARY KEY(`playlistId`))"
 
         /** The column as Room declares it on a new install, so a migrated phone matches. */
         internal const val REASON_COLUMN = "`reason` TEXT NOT NULL DEFAULT 'Own'"
+
+        /** The column as Room declares it on a new install, so a migrated phone matches. */
+        internal const val WHOLE_COLUMN = "`whole` INTEGER NOT NULL DEFAULT 0"
     }
 }

@@ -314,7 +314,7 @@ class TrackListViewModel(
         viewModelScope.launch {
             val flow = when (request) {
                 is TrackListRequest.Album -> library.albumTracks(request.id)
-                is TrackListRequest.PlaylistTracks -> library.playlistTracks(request.playlist.id)
+                is TrackListRequest.PlaylistTracks -> downloads.playlistTracks(request.playlist.id)
                 is TrackListRequest.DownloadedAlbum -> downloads.downloadedAlbumTracks(request.id)
                 is TrackListRequest.DownloadedPlaylist -> downloads.downloadedPlaylistTracks(request.id)
             }
@@ -371,7 +371,7 @@ class TrackListScreen(
 }
 
 class PlaylistsViewModel(
-    library: LibraryRepository,
+    downloads: Downloads,
     /** The playlists downloaded as playlists (ADR-0007): what [ListFilter.Downloaded] shows. */
     val downloaded: StateFlow<List<Playlist>>,
 ) : LightViewModel<Unit>() {
@@ -384,7 +384,7 @@ class PlaylistsViewModel(
     val show: StateFlow<ListFilter> = _show.asStateFlow()
 
     init {
-        viewModelScope.launch { library.playlists().collectInto(_playlists, _loaded) }
+        viewModelScope.launch { downloads.playlists().collectInto(_playlists, _loaded) }
     }
 
     fun show(filter: ListFilter) { _show.value = filter }
@@ -399,7 +399,7 @@ class PlaylistsScreen(sealedActivity: SealedLightActivity) :
     override val viewModelClass: Class<PlaylistsViewModel>
         get() = PlaylistsViewModel::class.java
 
-    override fun createViewModel() = PlaylistsViewModel(MusicApp.requireSession().library, MusicApp.downloadedPlaylists)
+    override fun createViewModel() = PlaylistsViewModel(MusicApp.requireSession().downloads,MusicApp.downloadedPlaylists)
 
     @Composable
     override fun Content() {

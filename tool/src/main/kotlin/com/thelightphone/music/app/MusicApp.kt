@@ -145,7 +145,7 @@ object MusicApp {
             scope = appScope,
             http = HttpClient(OkHttp),
             db = context.buildDatabase(CacheDatabase::class.java, "trackcache.db") {
-                addMigrations(CacheDatabase.MIGRATION_1_2, CacheDatabase.MIGRATION_2_3, CacheDatabase.MIGRATION_3_4, CacheDatabase.MIGRATION_4_5)
+                addMigrations(CacheDatabase.MIGRATION_1_2, CacheDatabase.MIGRATION_2_3, CacheDatabase.MIGRATION_3_4, CacheDatabase.MIGRATION_4_5, CacheDatabase.MIGRATION_5_6)
             },
             metadataDb = context.buildDatabase(MetadataDatabase::class.java, "metadata.db"),
             cacheDir = File(context.filesDir, "trackcache"),

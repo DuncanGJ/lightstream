@@ -100,6 +100,16 @@ a part of them it has no node at rest, and the open row shows `download` and `re
 keeps the songs that were downloaded on another screen, with their album or artist, or that
 another downloaded playlist lists.
 
+A downloaded playlist follows the server (ADR-0008). Change the playlist on the server, then
+open its screen under `All` with the network on: under `Downloaded` the playlist then lists the
+server's songs in the server's order. A playlist downloaded from its row also downloads a song
+added on the server, and its row shows `downloading` until the song arrives. A playlist with
+only songs picked on its screen downloads nothing new. A song removed on the server leaves the
+playlist, and its copy is deleted unless it was downloaded on another screen or another
+downloaded playlist lists it. Opening `Playlists` with the network on renames a downloaded
+playlist that was renamed on the server and removes the download of one that was deleted there.
+With the network off, none of this happens.
+
 ## Evidence
 
 A proof shows the action and the state it produced, on the real user path:

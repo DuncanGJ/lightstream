@@ -3,6 +3,7 @@ package com.thelightphone.music.library
 import com.thelightphone.music.cache.MetadataCacheEntity
 import com.thelightphone.music.model.Album
 import com.thelightphone.music.model.Artist
+import com.thelightphone.music.model.Playlist
 import com.thelightphone.music.model.SearchResults
 import com.thelightphone.music.model.Track
 import kotlinx.coroutines.flow.toList
@@ -146,6 +147,25 @@ class LibraryRepositoryTest {
     }
 
     // --- artistAlbumsNow: decisions must not act on a stale cache ---------------
+
+    @Test
+    fun `a playlist listener hears each answer from the server and never the cached copy`() = runBlocking {
+        val server = FakeLibraryServer(playlists = listOf(Playlist("pl1", "Mix", 1)), playlistTracks = mapOf("pl1" to emptyList()))
+        val repo = LibraryRepository(server, FakeMetadataDao(), now = { 42L })
+        var heard = 0
+
+        repo.playlists { heard++ }.toList()
+        repo.playlists { heard++ }.toList()
+        repo.playlistTracks("pl1") { heard++ }.toList()
+        repo.playlistTracksNow("pl1") { heard++ }
+        assertEquals(4, heard, "an unchanged answer is still an answer")
+
+        server.offline = true
+        assertEquals(1, repo.playlists { heard++ }.toList().size)
+        repo.playlistTracks("pl1") { heard++ }.toList()
+        repo.playlistTracksNow("pl1") { heard++ }
+        assertEquals(4, heard)
+    }
 
     /** Domain-shaped Album JSON exactly as the repository persists it (no field omitted). */
     private fun cachedAlbumJson(id: String, name: String) =
