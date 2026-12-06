@@ -87,9 +87,58 @@ A swipe on an album row or an artist row downloads every track under it, and rem
 - **Search results are not covered.** Album rows and artist rows in Search open as before and do
   not swipe.
 
+## The "Downloaded" lists and playlists
+
+Songs, Albums, Artists and Playlists each have the two words "All" and "Downloaded" under the
+title (`FilterSwitch` and `ListFilter`, one of each for the four screens). Each list opens on
+"All". The choice is held by the screen's view model, so it lasts while the screen is open and
+nothing is saved.
+
+- **An album is listed when at least one of its songs is downloaded.** So is an artist. This is
+  a reading of the request, not something the owner said: the owner may change it to "fully
+  downloaded only". The row still tells the two apart: a fully downloaded album shows the check
+  mark and a partly downloaded one does not.
+- **Which albums and artists are listed comes from the stored tracks alone**
+  (`downloadedAlbums`, `downloadedArtists`), so the lists are right with no network and after
+  "Clear metadata cache". The Library's cached album list only fills in details. An album in it
+  keeps its artist id, year and song count. An album that is not in it is built from its tracks,
+  with the track's artist, and counts as fully downloaded.
+- **A stored track has no artist id.** Albums are grouped under an artist by the album's artist
+  id when the cached list gave one, and by the artist's name otherwise. An artist with one album
+  of each kind would show as two rows. Storing the artist id with each pinned track fixes that
+  and is left out until it is seen.
+- **A list opened from "Downloaded" is read from the phone.** A downloaded artist opens its
+  downloaded albums, with no switch and without skipping the album level for an artist with one
+  album. A downloaded album opens its downloaded tracks only, in track order. Neither waits
+  for the server.
+- **A playlist is downloaded by the swipe on its row**, like an album: it pins each of its tracks
+  through the same queue. The track list is fetched network first, with the cached list as the
+  fallback.
+- **A playlist counts as downloaded only when the person downloaded the playlist itself and
+  every track of it arrived.** The download is then recorded in a table of its own,
+  `downloaded_playlist`: the playlist id, its name, and its tracks as JSON in playlist order.
+  Songs downloaded on their own, or with their album or artist, never make a playlist appear,
+  even when they are all of its songs. A playlist with a track that failed is not recorded and
+  its row shows no mark: a second swipe downloads only what is missing. A playlist row is never
+  `Some`.
+- **The record is a copy from the day of the download.** A song added to the playlist on the
+  server later is not downloaded and not listed under "Downloaded" until the download is removed
+  and made again.
+- **A downloaded playlist lists its recorded tracks that are still on the phone.** A track of it
+  that was removed from its own row leaves the list, and the playlist stays downloaded.
+- **Removing a playlist's download removes the record and no song.** Nothing records why a track
+  is pinned, so the tool cannot tell a song that only the playlist wanted from one the person
+  also downloaded on its own or with its album. Deleting on a guess loses downloads, so none is
+  deleted. The songs stay under Songs, "Downloaded", and are removed there or from their album.
+  The alternative is a column for what asked for each pin. Left out.
+- **Schema change with a migration.** `CacheDatabase` goes from version 3 to 4 by creating
+  `downloaded_playlist` with the statement Room itself generates for the entity. A unit test
+  compares the two. `cached_track` is not touched.
+
 ## The gesture
 
-The gesture is one composable, `SwipeRow`, for track rows, album rows and artist rows.
+The gesture is one composable, `SwipeRow`, for track rows, album rows, artist rows and playlist
+rows.
 
 - A swipe to the right of 32 dp on a row opens it. A swipe to the left closes it. The row
   does not follow the finger and nothing animates: it is open or closed.
@@ -114,9 +163,10 @@ The gesture is one composable, `SwipeRow`, for track rows, album rows and artist
    Search results). One `TrackRow` serves all four. This slice.
 2. **Album rows and artist rows.** A swipe pins every track under the row, one at a time. See
    "Albums and artists". Done.
-3. **What is left.** A Settings line for the size of pinned downloads, a button that removes all
-   of them, a list of what is downloaded, progress, cancelling, requests that survive the end of
-   the process, and the swipe in Search results.
+3. **The "Downloaded" lists and playlist downloads.** See that section. Done.
+4. **What is left.** A Settings line for the size of pinned downloads, a button that removes all
+   of them, progress, cancelling, requests that survive the end of the process, and the swipe in
+   Search results.
 
 ## Considered and left out
 

@@ -76,10 +76,19 @@ random order and scrolls with the list. Both shuffle rows have an icon with the 
 description `shuffle` before the text. `tap shuffle` taps the icon, so it also works in a list
 that holds a song named `Shuffle`.
 
-Songs has two words under its title, `All` and `Downloaded`; tap one to switch. It opens on `All`.
-`Downloaded` lists the downloaded songs with no network, or the line
-`No downloads yet. Swipe a song right to download it.` The word that is showing is underlined,
-which `dump` does not report: take a `screenshot`.
+Songs, Albums, Artists and Playlists each have two words under the title, `All` and `Downloaded`;
+tap one to switch. Each opens on `All`. `Downloaded` lists what is on the phone with no network,
+or the line `No downloads yet. Swipe a song right to download it.` with `an album`, `an artist`
+or `a playlist` in place of `a song`. The word that is showing is underlined, which `dump` does
+not report: take a `screenshot`.
+
+Under `Downloaded`, an artist opens its downloaded albums (no switch on that screen), an album
+opens its downloaded songs only, and a playlist opens its songs that are on the phone.
+
+A row of any of the four lists opens with a `swipe` to the right across it (32 dp is enough). An
+open row shows a node with the content description `download`,
+or `downloaded` and `remove download`; `tap` them by that description. At rest a downloaded row
+has a `downloaded` node and a downloading row a `downloading` node.
 
 ## Evidence
 

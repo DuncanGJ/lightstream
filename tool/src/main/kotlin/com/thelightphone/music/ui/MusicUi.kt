@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.StrokeCap
@@ -247,6 +249,31 @@ fun SwipeRow(
         trailing()
     }
 }
+
+/** Which rows a list shows: everything the Library has, or what is downloaded to the phone. */
+enum class ListFilter(val label: String) { All("All"), Downloaded("Downloaded") }
+
+/** The two words under a list's title. The one that is showing is bright and underlined. */
+@Composable
+fun FilterSwitch(shown: ListFilter, onShow: (ListFilter) -> Unit) {
+    Row {
+        ListFilter.entries.forEach { filter ->
+            LightText(
+                text = filter.label,
+                variant = LightTextVariant.Detail,
+                lighten = filter != shown,
+                underline = filter == shown,
+                modifier = Modifier
+                    .lightClickable(role = Role.Tab) { onShow(filter) }
+                    .semantics { selected = filter == shown }
+                    .padding(end = 24.dp, top = 4.dp, bottom = 8.dp),
+            )
+        }
+    }
+}
+
+/** The line a "Downloaded" list shows when it is empty. [row] is "a song", "an album" and so on. */
+fun noDownloads(row: String) = "No downloads yet. Swipe $row right to download it."
 
 /** One track in a list: tap the title to play, tap the + to play next, swipe to download. */
 @Composable

@@ -105,6 +105,12 @@ class LibraryRepository(
             subsonic.getPlaylistTracks(playlistId)
         }
 
+    /** The freshest available track list of a playlist, as [artistAlbumsNow] is for an artist. */
+    suspend fun playlistTracksNow(playlistId: String): List<Track>? =
+        freshest("playlist-tracks/$playlistId", ListSerializer(Track.serializer())) {
+            subsonic.getPlaylistTracks(playlistId)
+        }
+
     /** Live search3 — the escape hatch alongside Browse. Uncached by policy; null offline. */
     suspend fun search(query: String): SearchResults? =
         withContext(io) { runCatching { subsonic.search(query) }.getOrNull() }

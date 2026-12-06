@@ -106,7 +106,7 @@ class SessionController(
         )
         val art = AlbumArt(client, artDir, AndroidArtCodec)
         val library = LibraryRepository(client, metadataDb.metadataDao())
-        val session = Session(client, library, player, cache, Downloads(cache, library, scope), art)
+        val session = Session(client, library, player, cache, Downloads(cache, library, scope, db.downloadedPlaylistDao()), art)
         _session.value = session
         warmArtWith(session)
         return session
