@@ -22,6 +22,7 @@ import com.thelightphone.music.model.Playlist
 import com.thelightphone.music.model.Track
 import com.thelightphone.music.playback.Player
 import com.thelightphone.music.queue.ListSource
+import com.thelightphone.music.queue.ShuffledSource
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
@@ -243,6 +244,7 @@ class TrackListViewModel(
     }
 
     fun play(index: Int) = player.playFrom(ListSource(title, _tracks.value), index)
+    fun shuffle() = player.playFrom(ShuffledSource(ListSource(title, _tracks.value)), 0)
     fun queue(track: Track) = player.addToQueue(track)
 }
 
@@ -274,6 +276,7 @@ class TrackListScreen(
         ) {
             if (!loaded) StatusLine("Loading…") else if (tracks.isEmpty()) StatusLine("No songs.")
             else LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                item { ShuffleTrackRow { viewModel.shuffle() } }
                 itemsIndexed(tracks) { index, track ->
                     TrackRow(
                         track = track,

@@ -56,6 +56,9 @@ class HomeScreen(private val sealedActivity: SealedLightActivity) : SimpleLightS
                     MenuRow("Artists") { navigateTo({ ArtistsScreen(it) }) }
                     MenuRow("Albums") { navigateTo({ AlbumListScreen(it, "Albums", null) }) }
                     MenuRow("Songs") { navigateTo({ SongsScreen(it) }) }
+                    ShuffleMenuRow("Shuffle Songs") {
+                        session?.let { it.player.playFrom(it.library.shuffledSongs(), 0) }
+                    }
                     MenuRow("Playlists") { navigateTo({ PlaylistsScreen(it) }) }
                     MenuRow("Search") { navigateTo({ SearchScreen(it) }) }
                     MenuRow("Now Playing") { navigateTo({ NowPlayingScreen(it) }) }

@@ -96,6 +96,14 @@ interface PlaybackController {
      * duration of the entry being replaced: zero for both until the new entry reports its own.
      */
     fun play(window: List<PlayableTrack>, startIndex: Int = 0, startPositionMs: Int = 0)
+
+    /**
+     * Replace every entry after `window[index]` with [tracks]; the entries up to and including it
+     * are kept. [index] is the entry the caller takes to be playing: it is not restarted or
+     * interrupted, and no index change is reported for it. If the session has already moved past
+     * [index], it plays `tracks.first()` instead, at `index + 1`.
+     */
+    fun replaceUpcoming(index: Int, tracks: List<PlayableTrack>)
     fun pause()
     fun resume()
 
