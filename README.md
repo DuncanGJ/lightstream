@@ -1,4 +1,4 @@
-# LightStream
+# LightStream ![Release](https://img.shields.io/github/v/release/DuncanGJ/lightstream)
 
 LightStream is a music player for the Light Phone III. It streams from a music server that you
 run yourself: one that speaks the Subsonic API, such as
