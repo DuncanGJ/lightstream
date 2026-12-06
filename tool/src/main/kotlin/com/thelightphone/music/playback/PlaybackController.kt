@@ -88,13 +88,14 @@ interface PlaybackController {
     val state: StateFlow<PlaybackState>
 
     /**
-     * Replace what is queued for playback with [window] and start at `window[startIndex]`. The
-     * entries before it are History: a car or headset "previous" steps back into them.
+     * Replace what is queued for playback with [window] and start at `window[startIndex]`,
+     * [startPositionMs] into it. The entries before it are History: a car or headset "previous"
+     * steps back into them.
      *
      * [state] carries no track, so from the moment this returns it must not report the position or
      * duration of the entry being replaced: zero for both until the new entry reports its own.
      */
-    fun play(window: List<PlayableTrack>, startIndex: Int = 0)
+    fun play(window: List<PlayableTrack>, startIndex: Int = 0, startPositionMs: Int = 0)
     fun pause()
     fun resume()
 

@@ -51,6 +51,8 @@ import com.thelightphone.sdk.ui.LightTouchableProgressBar
 import io.github.duncangj.lightstream.R
 import com.thelightphone.sdk.ui.lightClickable
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
 /**
@@ -99,19 +101,28 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
                 )
                 Spacer(Modifier.height(8.dp))
                 ScrollingLine(t.title, LightTextVariant.Subheading, lighten = stopped)
-                // A failure message replaces the artist and album lines, which keep their space so
-                // the art and the controls do not move.
-                val error = playback.error
+                // A message replaces the artist and album lines, which keep their space so the art
+                // and the controls do not move.
+                var seekRefused by remember { mutableStateOf(false) }
+                LaunchedEffect(player) {
+                    player.seekUnavailable.collectLatest {
+                        seekRefused = true
+                        delay(SEEK_NOTICE_MS)
+                        seekRefused = false
+                    }
+                }
+                val message = playback.error?.userMessage(lightContext.connectivity.currentStatus.isConnected)
+                    ?: SEEK_UNAVAILABLE_MESSAGE.takeIf { seekRefused }
                 Box(contentAlignment = Alignment.Center) {
                     Column(
-                        modifier = Modifier.alpha(if (error == null) 1f else 0f),
+                        modifier = Modifier.alpha(if (message == null) 1f else 0f),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         t.artist?.let { ScrollingLine(it, LightTextVariant.Detail, lighten = true, modifier = Modifier.padding(top = 4.dp)) }
                         t.album?.let { ScrollingLine(it, LightTextVariant.Fine, lighten = true) }
                     }
-                    error?.let {
-                        LightText(it.userMessage(lightContext.connectivity.currentStatus.isConnected), variant = LightTextVariant.Detail, align = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    message?.let {
+                        LightText(it, variant = LightTextVariant.Detail, align = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
@@ -237,6 +248,10 @@ private fun ScrollingLine(text: String, variant: LightTextVariant, lighten: Bool
 }
 
 private const val SCROLL_DELAY_MS = 1500
+
+/** Shown for [SEEK_NOTICE_MS] after a seek the stream could not take; the track's file is being fetched. */
+private const val SEEK_UNAVAILABLE_MESSAGE = "Seeking works once this track has loaded."
+private const val SEEK_NOTICE_MS = 4000L
 
 /** Shorter than the SDK's default touch height, so the art gets the room. */
 private val SCRUBBER_HEIGHT = 32.dp

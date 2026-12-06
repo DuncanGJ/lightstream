@@ -172,7 +172,7 @@ class LightAudioPlaybackController(
         if (wasLive) onIndexChanged?.invoke(index)
     }
 
-    override fun play(window: List<PlayableTrack>, startIndex: Int) {
+    override fun play(window: List<PlayableTrack>, startIndex: Int, startPositionMs: Int) {
         windowSize = window.size
         endReported = false
         lastIndex = startIndex
@@ -181,7 +181,7 @@ class LightAudioPlaybackController(
         setIntent(TransportIntent.PLAY)
         scope.launch {
             if (!player.awaitReady()) return@launch
-            player.setMediaQueue(window.map(PlayableTrack::toLightAudioItem), startIndex = startIndex)
+            player.setMediaQueue(window.map(PlayableTrack::toLightAudioItem), startIndex, startPositionMs.toLong())
             handingOver = false
             player.play()
         }
