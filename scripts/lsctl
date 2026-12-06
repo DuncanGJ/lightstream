@@ -24,6 +24,7 @@ On failure it prints a message on stderr and exits non-zero.
   tap <text>         Tap the node whose text or content description matches.
   back               Press the back key.
   media <key>        Send a media key, as a car or a headset does.
+  session            Print what the tool's media session says is playing.
   wake               Turn the screen on and dismiss the lock screen.
   swipe <x1> <y1> <x2> <y2> [ms]
                      Drag from one point to another.
@@ -87,6 +88,16 @@ Usage: scripts/lsctl media <play|pause|play-pause|next|previous|stop>
 
 Sends a media key to the phone's active media session, the way a car or a headset button does.
 It does not touch the tool's screen. Prints {"media":<key>}.
+EOF
+    ;;
+    session) cat <<'EOF'
+Usage: scripts/lsctl session
+
+Prints what the tool's media session reports, which is what the lock screen, a car and a headset
+see: {"state":<PLAYING|PAUSED|..>,"positionMs":..,"description":"<title>, <artist>, <album>"}.
+Compare it with the title on Now Playing to prove the screen and the player agree.
+Set LSCTL_SESSION_DUMP to a saved `dumpsys media_session` file to parse that file instead of the
+phone. Exits non-zero when the tool has no media session; play a track first.
 EOF
     ;;
     wake) cat <<'EOF'
@@ -280,6 +291,25 @@ media)
     need_phone
     adb shell cmd media_session dispatch "$1" > /dev/null
     printf '{"media":"%s"}\n' "$1"
+    ;;
+session)
+    if [ -n "${LSCTL_SESSION_DUMP:-}" ]; then
+        cat "$LSCTL_SESSION_DUMP"
+    else
+        need_phone
+        adb shell dumpsys media_session
+    fi | tr -d '\r' | PKG=$PKG awk "$AWK_JSTR"'
+        $1 == "package=" ENVIRON["PKG"] { mine = 1; next }
+        mine && /^ *package=/ { exit }
+        mine && /state=PlaybackState/ {
+            state = $0; sub(/.*\{state=/, "", state); sub(/\(.*/, "", state)
+            pos = $0; sub(/.*\), position=/, "", pos); sub(/,.*/, "", pos)
+        }
+        mine && /metadata: size=/ { desc = $0; sub(/.*description=/, "", desc); found = 1; exit }
+        END {
+            if (!found) exit 1
+            printf "{\"state\":%s,\"positionMs\":%s,\"description\":%s}\n", jstr(state), pos + 0, jstr(desc)
+        }' || die "$PKG has no media session. Play a track, then run scripts/lsctl session again."
     ;;
 wake)
     need_phone
