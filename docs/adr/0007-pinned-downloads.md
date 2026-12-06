@@ -115,18 +115,22 @@ nothing is saved.
   through the same queue. The track list is fetched network first, with the cached list as the
   fallback.
 - **A playlist counts as downloaded only when the person downloaded the playlist itself and
-  every track of it arrived.** The download is then recorded in a table of its own,
-  `downloaded_playlist`: the playlist id, its name, and its tracks as JSON in playlist order.
-  Songs downloaded on their own, or with their album or artist, never make a playlist appear,
-  even when they are all of its songs. A playlist with a track that failed is not recorded and
-  its row shows no mark: a second swipe downloads only what is missing. A playlist row is never
-  `Some`.
+  every track of it arrived.** *Changed by ADR-0008: a playlist is downloaded from the first song
+  downloaded on its screen, and its row can be `Some`.* The download is then recorded in a table
+  of its own, `downloaded_playlist`: the playlist id, its name, and its tracks as JSON in playlist
+  order. Songs downloaded on their own, or with their album or artist, never make a playlist
+  appear, even when they are all of its songs. A playlist with a track that failed is not
+  recorded and its row shows no mark: a second swipe downloads only what is missing. A playlist
+  row is never `Some`. *Changed by ADR-0008: the record is written when the request starts, and
+  the row reads `Some` until the missing songs arrive.*
 - **The record is a copy from the day of the download.** A song added to the playlist on the
   server later is not downloaded and not listed under "Downloaded" until the download is removed
   and made again.
 - **A downloaded playlist lists its recorded tracks that are still on the phone.** A track of it
   that was removed from its own row leaves the list, and the playlist stays downloaded.
-- **Removing a playlist's download removes the record and no song.** Nothing records why a track
+- **Removing a playlist's download removes the record and no song.** *Changed by ADR-0008: each
+  pinned track records why it is on the phone, and removing a playlist's download deletes the
+  songs that were downloaded from the playlist.* Nothing records why a track
   is pinned, so the tool cannot tell a song that only the playlist wanted from one the person
   also downloaded on its own or with its album. Deleting on a guess loses downloads, so none is
   deleted. The songs stay under Songs, "Downloaded", and are removed there or from their album.

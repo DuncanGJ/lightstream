@@ -23,6 +23,8 @@ data class CachedTrackEntity(
     @ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
     /** The pinned track as JSON, so it can be listed with no network. Null on a rolling copy. */
     val track: String? = null,
+    /** Why a pinned row is on the phone (ADR-0008). It means nothing on a rolling copy. */
+    @ColumnInfo(defaultValue = "Own") val reason: PinReason = PinReason.Own,
 )
 
 @Dao
@@ -34,8 +36,8 @@ interface CacheDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(entity: CachedTrackEntity)
 
-    @Query("UPDATE cached_track SET pinned = 1, track = :track WHERE trackId = :id")
-    suspend fun pin(id: String, track: String)
+    @Query("UPDATE cached_track SET pinned = 1, track = :track, reason = :reason WHERE trackId = :id")
+    suspend fun pin(id: String, track: String, reason: PinReason)
 
     /** Emits again whenever the set of pinned tracks changes. */
     @Query("SELECT trackId FROM cached_track WHERE pinned = 1")
@@ -64,7 +66,7 @@ interface CacheDao {
     suspend fun clearRolling()
 }
 
-/** A playlist the person downloaded as a playlist (ADR-0007). */
+/** The record of a downloaded playlist (ADR-0008): a playlist the person downloaded something from. */
 @Entity(tableName = "downloaded_playlist")
 data class DownloadedPlaylistEntity(
     @PrimaryKey val playlistId: String,
@@ -86,7 +88,7 @@ interface DownloadedPlaylistDao {
     suspend fun delete(id: String)
 }
 
-@Database(entities = [CachedTrackEntity::class, DownloadedPlaylistEntity::class], version = 4, exportSchema = false)
+@Database(entities = [CachedTrackEntity::class, DownloadedPlaylistEntity::class], version = 5, exportSchema = false)
 abstract class CacheDatabase : RoomDatabase() {
     abstract fun cacheDao(): CacheDao
     abstract fun downloadedPlaylistDao(): DownloadedPlaylistDao
@@ -113,9 +115,19 @@ abstract class CacheDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds why each pinned track is on the phone. Every track pinned before it is an own download. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE cached_track ADD COLUMN $REASON_COLUMN")
+            }
+        }
+
         /** The statement Room creates the table with on a new install, so a migrated phone matches. */
         internal const val CREATE_DOWNLOADED_PLAYLIST =
             "CREATE TABLE IF NOT EXISTS `downloaded_playlist` (`playlistId` TEXT NOT NULL, " +
                 "`name` TEXT NOT NULL, `tracks` TEXT NOT NULL, PRIMARY KEY(`playlistId`))"
+
+        /** The column as Room declares it on a new install, so a migrated phone matches. */
+        internal const val REASON_COLUMN = "`reason` TEXT NOT NULL DEFAULT 'Own'"
     }
 }

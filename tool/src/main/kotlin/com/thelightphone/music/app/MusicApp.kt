@@ -107,7 +107,7 @@ object MusicApp {
         session.flatMapLatest { it?.trackCache?.pinnedTracks ?: flowOf(emptyList()) }
             .stateIn(appScope, SharingStarted.Eagerly, emptyList())
 
-    /** The playlists downloaded as playlists, by name, with no network. */
+    /** The downloaded playlists (ADR-0008), by name, with no network. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val downloadedPlaylists: StateFlow<List<Playlist>> =
         session.flatMapLatest { it?.downloads?.downloadedPlaylists ?: flowOf(emptyList()) }
@@ -115,7 +115,8 @@ object MusicApp {
 
     // Downloads run in the app scope, so they outlive the screen that asked for them. A failed
     // download leaves the track not downloaded, which is what its row then shows.
-    fun pin(track: Track) { session.value?.downloads?.pin(track) }
+    /** [from] is the playlist on whose screen the track's row was swiped, or null anywhere else. */
+    fun pin(track: Track, from: Playlist? = null) { session.value?.downloads?.pin(track, from) }
 
     fun pinAlbum(album: Album) { session.value?.downloads?.pinAlbum(album) }
 
@@ -134,8 +135,8 @@ object MusicApp {
     }
 
     fun unpin(trackId: String) {
-        val cache = session.value?.trackCache ?: return
-        appScope.launch { cache.unpin(trackId) }
+        val downloads = session.value?.downloads ?: return
+        appScope.launch { downloads.unpin(trackId) }
     }
 
     fun start(context: SealedLightContext, audio: LightAudio) {
@@ -144,7 +145,7 @@ object MusicApp {
             scope = appScope,
             http = HttpClient(OkHttp),
             db = context.buildDatabase(CacheDatabase::class.java, "trackcache.db") {
-                addMigrations(CacheDatabase.MIGRATION_1_2, CacheDatabase.MIGRATION_2_3, CacheDatabase.MIGRATION_3_4)
+                addMigrations(CacheDatabase.MIGRATION_1_2, CacheDatabase.MIGRATION_2_3, CacheDatabase.MIGRATION_3_4, CacheDatabase.MIGRATION_4_5)
             },
             metadataDb = context.buildDatabase(MetadataDatabase::class.java, "metadata.db"),
             cacheDir = File(context.filesDir, "trackcache"),

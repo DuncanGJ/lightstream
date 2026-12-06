@@ -19,6 +19,19 @@ data class CacheUsage(val bytes: Long, val tracks: Int)
 /** Where a track stands as a pinned download (CONTEXT.md). */
 enum class PinState { NotDownloaded, Downloading, Downloaded }
 
+/**
+ * Why a pinned download is on the phone (ADR-0008). Removing a playlist's download deletes its
+ * [Playlist] songs and never an [Own] one. The index stores the name, so renaming a value needs a
+ * migration.
+ */
+enum class PinReason {
+    /** The person asked for the track outside a playlist, or for its album or its artist. */
+    Own,
+
+    /** The person asked for the track from a playlist: by its row, or by the track's row on its screen. */
+    Playlist,
+}
+
 /** Where the [TrackCache] downloads from: a `MusicServer` in production (ADR-0006). */
 fun interface TrackServer {
     /**
@@ -98,20 +111,32 @@ class TrackCache(
 
     /**
      * Keep [track] until [unpin]: download it unless a copy is already cached, then mark it.
+     * A pinned download that is already [PinReason.Own] stays so, whatever [reason] says; any
+     * other copy takes [reason].
      * Throws what the download threw, and then the track is as it was before the call.
      */
-    suspend fun pin(track: Track) = withContext(Dispatchers.IO) {
+    suspend fun pin(track: Track, reason: PinReason = PinReason.Own) = withContext(Dispatchers.IO) {
         pinAsked.update { it + track.id }
         try {
-            if (localPath(track.id) == null) download(track.id, pinned = true)
-            dao.pin(track.id, json.encodeToString(Track.serializer(), track))
+            val cached = localPath(track.id) != null
+            val kept = if (cached && pinReason(track.id) == PinReason.Own) PinReason.Own else reason
+            if (!cached) download(track.id, pinned = true)
+            dao.pin(track.id, json.encodeToString(Track.serializer(), track), kept)
         } catch (e: Throwable) {
             pinAsked.update { it - track.id }
             throw e
         }
     }
 
-    /** Delete the pinned copy of [trackId]. It does not go back to being a rolling copy. */
+    /** Why [trackId] is a pinned download, or null when it is not one. */
+    suspend fun pinReason(trackId: String): PinReason? = withContext(Dispatchers.IO) {
+        dao.get(trackId)?.takeIf { it.pinned }?.reason
+    }
+
+    /**
+     * Delete the pinned copy of [trackId] and its reason with it. It does not go back to being a
+     * rolling copy.
+     */
     suspend fun unpin(trackId: String) = withContext(Dispatchers.IO) {
         pinAsked.update { it - trackId }
         val entry = dao.get(trackId) ?: return@withContext
