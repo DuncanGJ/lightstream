@@ -87,6 +87,9 @@ private class FakePlaybackController : PlaybackController {
 
     fun setPosition(ms: Int) { _state.value = _state.value.copy(positionMs = ms) }
 
+    /** Audio advances again, as after a play from a car or headset. */
+    fun playing() { _state.value = _state.value.copy(status = PlaybackStatus.PLAYING) }
+
     /** media3 left READY mid-window (track boundary, network stall) while still meant to play. */
     fun buffer() { _state.value = _state.value.copy(status = PlaybackStatus.BUFFERING) }
 
@@ -712,6 +715,36 @@ class PlayerTest {
         awaitUntil("followed back") { f.player.current.value?.id == "a1" }
         assertEquals(1, f.controller.windows.size, "the session already moved; re-pushing would restart a1")
         awaitUntil("up next is a2 again") { f.player.upcomingIds().take(2) == listOf("a2", "a3") }
+        f.player.release()
+    }
+
+    @Test
+    fun `a head unit's commands on the first track never restart it from the tool`() = runBlocking {
+        val f = Fixture(this)
+        val hold = CompletableDeferred<Unit>().also { f.cache.hold = it }
+        f.player.playFrom(ListSource("A", listOf(timed("a1"), timed("a2"), timed("a3"))), 0)
+        awaitUntil("a1 current") { f.player.current.value?.id == "a1" }
+        f.controller.setPosition(700)
+        f.controller.retreat()
+        hold.complete(Unit)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+
+        repeat(3) { // play, then previous: with no History behind a1 the session seeks to 0:00
+            f.controller.buffer()
+            f.controller.playing()
+            f.controller.setPosition(3_000)
+            awaitUntil("a1's own time") { f.player.state.value.positionMs == 3_000 }
+            f.controller.retreat()
+            f.controller.setPosition(0)
+            awaitUntil("restarted by the car") { f.player.state.value.positionMs == 0 }
+        }
+        f.controller.setPosition(42_000)
+        awaitUntil("plays on") { f.player.state.value.positionMs == 42_000 }
+
+        assertEquals(1, f.controller.windows.size, "no outside command re-points the window")
+        assertEquals(emptyList(), f.controller.seeks, "the tool adds no seek of its own")
+        assertEquals("a1", f.player.current.value?.id)
+        assertEquals(listOf("a2", "a3"), f.player.upcomingIds())
         f.player.release()
     }
 
