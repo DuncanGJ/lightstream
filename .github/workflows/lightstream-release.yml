@@ -1,10 +1,19 @@
 name: LightStream release
 
-# Push a tag named lightstream-v<versionName> to publish a build. The prefix keeps these tags
-# apart from the SDK's own v* tags, which arrive with every upstream sync.
+# Publishes a build when a new versionName in tool/lighttool.toml reaches the default branch,
+# which is what merging a version bump does. The release creates the tag
+# lightstream-v<versionName>. Pushing that tag by hand publishes too. A version that already has
+# a release is skipped. The prefix keeps these tags apart from the SDK's own v* tags, which
+# arrive with every upstream sync.
 on:
   push:
+    branches: [lightstream]
+    paths: ['tool/lighttool.toml']
     tags: ['lightstream-v*']
+
+concurrency:
+  group: lightstream-release
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -21,47 +30,62 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check the tag matches tool/lighttool.toml
+      - name: Read the version and check whether it is released
         id: version
         env:
-          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           version=$(sed -n 's/^versionName *= *"\(.*\)"/\1/p' tool/lighttool.toml)
-          if [ "$TAG" != "lightstream-v$version" ]; then
-            echo "Tag $TAG does not match versionName $version in tool/lighttool.toml" >&2
+          tag="lightstream-v$version"
+          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "$tag" ]; then
+            echo "Tag $REF_NAME does not match versionName $version in tool/lighttool.toml" >&2
             exit 1
           fi
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release $tag exists. Nothing to publish."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
+        if: steps.version.outputs.skip != 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Android SDK
+        if: steps.version.outputs.skip != 'true'
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
 
       - name: Set up Gradle
+        if: steps.version.outputs.skip != 'true'
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run the tool's unit tests
+        if: steps.version.outputs.skip != 'true'
         run: ./gradlew :tool:testDebugUnitTest
 
       - name: Build the release APK
+        if: steps.version.outputs.skip != 'true'
         run: ./gradlew :tool:assembleRelease
 
       - name: Publish
+        if: steps.version.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           apk="lightstream-$VERSION.apk"
           cp tool/build/outputs/apk/release/tool-release.apk "$apk"
           sha256sum "$apk" > "$apk.sha256"
           gh release create "$TAG" "$apk" "$apk.sha256" \
+            --target "$GITHUB_SHA" \
             --title "LightStream $VERSION" \
             --notes "Signed with the Light SDK development key, for sideloading on a phone in developer mode. Builds for other users come from Light's Tool Library."
