@@ -6,7 +6,7 @@ xml=$(mktemp)
 trap 'rm -f "$xml"' EXIT
 
 "$here/lsctl" --help > /dev/null || { echo "FAIL: --help"; exit 1; }
-for c in doctor install launch dump tap back media wake swipe wait screenshot logs cleanup; do
+for c in doctor install launch dump tap back media session wake swipe wait screenshot logs cleanup; do
     "$here/lsctl" "$c" --help | grep -q "^Usage: scripts/lsctl $c" || { echo "FAIL: $c --help"; exit 1; }
 done
 
@@ -26,4 +26,18 @@ EOF
 want='{"nodes":[{"text":"Albums","desc":"","bounds":[40,200,400,280]},{"text":"","desc":"Play \"Rock & Roll\"","bounds":[900,1100,1040,1200]},{"text":"Line one\nC:\\two","desc":"","bounds":[40,300,400,380]}]}'
 got=$(LSCTL_DUMP_XML="$xml" "$here/lsctl" dump)
 [ "$got" = "$want" ] || { echo "FAIL: dump parser"; echo "want $want"; echo "got  $got"; exit 1; }
+cat > "$xml" <<'EOF'
+    x.other/sess (userId=0)
+      package=x.other
+      state=PlaybackState {state=PAUSED(2), position=1, buffered position=0, speed=1.0}
+      metadata: size=1, description=Wrong, Other, Session
+    id io.github.duncangj.lightstream/id (userId=0)
+      package=io.github.duncangj.lightstream
+      active=true
+      state=PlaybackState {state=PLAYING(3), position=51243, buffered position=65384, speed=1.0}
+      metadata: size=7, description=Say "Hi", An Artist, An Album
+EOF
+want='{"state":"PLAYING","positionMs":51243,"description":"Say \"Hi\", An Artist, An Album"}'
+got=$(LSCTL_SESSION_DUMP="$xml" "$here/lsctl" session)
+[ "$got" = "$want" ] || { echo "FAIL: session parser"; echo "want $want"; echo "got  $got"; exit 1; }
 echo ok
