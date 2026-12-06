@@ -123,7 +123,8 @@ nothing is saved.
   recorded and its row shows no mark: a second swipe downloads only what is missing. A playlist
   row is never `Some`. *Changed by ADR-0008: the record is written when the request starts, and
   the row reads `Some` until the missing songs arrive.*
-- **The record is a copy from the day of the download.** A song added to the playlist on the
+- **The record is a copy from the day of the download.** *Changed by ADR-0008: the record
+  follows the playlist on the server.* A song added to the playlist on the
   server later is not downloaded and not listed under "Downloaded" until the download is removed
   and made again.
 - **A downloaded playlist lists its recorded tracks that are still on the phone.** A track of it

@@ -15,6 +15,7 @@ import com.thelightphone.music.model.Track
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
@@ -36,6 +37,7 @@ private val ALBUMS = listOf(FIRST, SECOND)
 private val T1 = track("t1", FIRST.id)
 private val T2 = track("t2", FIRST.id)
 private val T3 = track("t3", SECOND.id)
+private val T4 = track("t4", SECOND.id)
 private val MIX = Playlist("pl1", "Mix", songCount = 2)
 private val DRIVE = Playlist("pl2", "Drive", songCount = 1)
 
@@ -45,6 +47,7 @@ private class Fixture(
     failing: Set<String> = emptySet(),
     gate: CompletableDeferred<Unit> = CompletableDeferred(Unit),
 ) {
+    val playlistDao = FakeDownloadedPlaylistDao()
     val requested = CopyOnWriteArrayList<String>()
     private val running = AtomicInteger()
     val mostAtOnce = AtomicInteger()
@@ -69,12 +72,24 @@ private class Fixture(
         },
         dir = createTempDirectory("downloads-test").toFile(),
     )
-    val downloads = Downloads(cache, LibraryRepository(libraryServer, FakeMetadataDao()), scope, FakeDownloadedPlaylistDao())
+    val downloads = Downloads(cache, LibraryRepository(libraryServer, FakeMetadataDao()), scope, playlistDao, server = "home")
 
     suspend fun awaitAlbum(album: Album, state: GroupPinState) = downloads.groupPins.first { it.album(album) == state }
     suspend fun awaitArtist(state: GroupPinState) = downloads.groupPins.first { it.artist(ARTIST, ALBUMS) == state }
     suspend fun awaitPlaylist(state: GroupPinState) = downloads.groupPins.first { it.playlist(MIX) == state }
     suspend fun awaitDownloaded(trackId: String) = downloads.pinStates.first { it[trackId] == PinState.Downloaded }
+    suspend fun awaitSongs(playlist: Playlist, songs: List<Track>) =
+        downloads.downloadedPlaylistTracks(playlist.id).first { it == songs }
+
+    /** What the Playlists screen does when it opens: it asks the server for the playlists. */
+    suspend fun openPlaylists() = downloads.playlists().collect()
+
+    /** What a playlist's screen does when it opens: it asks the server for the song list. */
+    suspend fun open(playlist: Playlist) = downloads.playlistTracks(playlist.id).collect()
+
+    fun serverLists(playlist: Playlist, vararg songs: Track) {
+        libraryServer.playlistTracks += playlist.id to songs.toList()
+    }
 }
 
 class DownloadsTest {
@@ -399,6 +414,242 @@ class DownloadsTest {
         f.downloads.unpinPlaylist(MIX.id)
 
         assertNull(f.cache.localPath("t1"))
+    }
+
+    @Test
+    fun `a fetched song list replaces the songs and the order of the downloaded playlist`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.serverLists(MIX, T1, T3)
+
+        f.open(MIX)
+
+        assertEquals(listOf(T1, T3), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+    }
+
+    @Test
+    fun `a fetched playlist list renames the downloaded playlist`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.libraryServer.playlists = listOf(MIX.copy(name = "Mixed"), DRIVE)
+
+        f.openPlaylists()
+
+        assertEquals(listOf(MIX.copy(name = "Mixed")), f.downloads.downloadedPlaylists.first())
+    }
+
+    @Test
+    fun `a playlist downloaded as a whole downloads a song added on the server, as a playlist download`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.serverLists(MIX, T3, T1, T2)
+
+        f.open(MIX)
+
+        f.awaitSongs(MIX, listOf(T3, T1, T2))
+        f.awaitPlaylist(GroupPinState.All)
+        f.downloads.unpinPlaylist(MIX.id)
+        assertNull(f.cache.localPath("t2"))
+    }
+
+    @Test
+    fun `a refresh brings a downloaded playlist up to date without its screen being opened`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.libraryServer.playlists = listOf(MIX)
+        f.serverLists(MIX, T3, T1, T2)
+
+        f.downloads.refresh()
+
+        f.awaitSongs(MIX, listOf(T3, T1, T2))
+        f.awaitDownloaded("t2")
+    }
+
+    @Test
+    fun `a playlist with hand-picked songs lists a song added on the server and does not download it`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pin(T3, from = MIX)
+        f.awaitPlaylist(GroupPinState.Some)
+        f.serverLists(MIX, T3, T1, T2)
+
+        f.open(MIX)
+
+        assertEquals(GroupPinState.Some, f.downloads.groupPins.first().playlist(MIX))
+        f.downloads.pin(T2)
+        f.awaitSongs(MIX, listOf(T3, T2))
+        assertEquals(listOf("t3", "t2"), f.requested)
+    }
+
+    @Test
+    fun `a hand-picked playlist downloaded from its row is brought up to date and becomes whole`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pin(T3, from = MIX)
+        f.awaitPlaylist(GroupPinState.Some)
+        f.serverLists(MIX, T3, T1, T2)
+
+        f.downloads.pinPlaylist(MIX)
+        f.awaitSongs(MIX, listOf(T3, T1, T2))
+        f.awaitPlaylist(GroupPinState.All)
+        f.serverLists(MIX, T3, T1, T2, T4)
+        f.open(MIX)
+
+        f.awaitSongs(MIX, listOf(T3, T1, T2, T4))
+    }
+
+    @Test
+    fun `a song the person removed from a whole playlist does not come back`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.downloads.unpin("t3")
+        f.serverLists(MIX, T3, T1, T2)
+
+        f.open(MIX)
+
+        f.awaitSongs(MIX, listOf(T1, T2))
+        f.awaitPlaylist(GroupPinState.Some)
+        assertEquals(listOf("t3", "t1", "t2"), f.requested)
+    }
+
+    @Test
+    fun `a song removed on the server leaves the downloaded playlist and its playlist download is deleted`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.serverLists(MIX, T1)
+
+        f.open(MIX)
+
+        assertEquals(listOf(T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+        assertEquals(GroupPinState.All, f.downloads.groupPins.first().playlist(MIX))
+        assertNull(f.cache.localPath("t3"))
+        assertNotNull(f.cache.localPath("t1"))
+    }
+
+    @Test
+    fun `a song removed on the server stays on the phone when it is an own download`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pin(T3)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.serverLists(MIX, T1)
+
+        f.open(MIX)
+
+        assertEquals(listOf(T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+        assertNotNull(f.cache.localPath("t3"))
+    }
+
+    @Test
+    fun `a song removed on the server stays on the phone when another downloaded playlist lists it`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.downloads.pinPlaylist(DRIVE)
+        f.awaitPlaylist(GroupPinState.All)
+        f.downloads.groupPins.first { it.playlist(DRIVE) == GroupPinState.All }
+        f.serverLists(MIX, T3)
+
+        f.open(MIX)
+
+        assertEquals(listOf(T3), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+        assertNotNull(f.cache.localPath("t1"))
+    }
+
+    @Test
+    fun `a server that cannot be reached changes nothing`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.open(MIX)
+        f.serverLists(MIX, T2)
+        f.libraryServer.playlists = listOf(DRIVE)
+        f.libraryServer.offline = true
+
+        f.open(MIX)
+        f.openPlaylists()
+        f.downloads.pinPlaylist(MIX)
+        f.downloads.groupPins.first { it.playlist(MIX) == GroupPinState.Downloading }
+        f.awaitPlaylist(GroupPinState.All)
+
+        assertEquals(listOf(MIX), f.downloads.downloadedPlaylists.first())
+        assertEquals(listOf(T3, T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+        assertEquals(listOf("t3", "t1"), f.requested)
+    }
+
+    @Test
+    fun `an answer with no playlists changes nothing`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.libraryServer.playlists = emptyList()
+
+        f.openPlaylists()
+
+        assertEquals(listOf(MIX), f.downloads.downloadedPlaylists.first())
+        assertEquals(listOf(T3, T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+    }
+
+    @Test
+    fun `an answer with no songs changes nothing`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.serverLists(MIX)
+
+        f.open(MIX)
+
+        assertEquals(listOf(T3, T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+    }
+
+    @Test
+    fun `a playlist deleted on the server has its download removed`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.libraryServer.playlists = listOf(DRIVE)
+
+        f.openPlaylists()
+
+        assertEquals(emptyList(), f.downloads.downloadedPlaylists.first())
+        assertEquals(GroupPinState.None, f.downloads.groupPins.first().playlist(MIX))
+        assertNull(f.cache.localPath("t3"))
+        assertNull(f.cache.localPath("t1"))
+    }
+
+    @Test
+    fun `the playlists of another server remove no download`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        val other = FakeLibraryServer(playlists = listOf(DRIVE))
+        val onOther = Downloads(f.cache, LibraryRepository(other, FakeMetadataDao()), this, f.playlistDao, server = "other")
+
+        onOther.playlists().collect()
+
+        assertEquals(listOf(MIX), f.downloads.downloadedPlaylists.first())
+        assertNotNull(f.cache.localPath("t3"))
+        assertNotNull(f.cache.localPath("t1"))
+    }
+
+    @Test
+    fun `a playlist deleted on the server keeps own downloads and songs of another downloaded playlist`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pin(T3)
+        f.downloads.pinPlaylist(MIX)
+        f.downloads.pinPlaylist(DRIVE)
+        f.awaitPlaylist(GroupPinState.All)
+        f.downloads.groupPins.first { it.playlist(DRIVE) == GroupPinState.All }
+        f.libraryServer.playlists = listOf(DRIVE)
+
+        f.openPlaylists()
+
+        assertEquals(listOf(DRIVE), f.downloads.downloadedPlaylists.first())
+        assertNotNull(f.cache.localPath("t3"))
+        assertNotNull(f.cache.localPath("t1"))
     }
 
     @Test

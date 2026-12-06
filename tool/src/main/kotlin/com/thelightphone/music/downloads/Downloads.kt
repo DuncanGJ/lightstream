@@ -11,8 +11,10 @@ import com.thelightphone.music.model.Artist
 import com.thelightphone.music.model.Playlist
 import com.thelightphone.music.model.Track
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
@@ -75,14 +78,23 @@ data class GroupPins(
  * It also keeps the record of each downloaded playlist (ADR-0008): the name and the full song
  * list of a playlist the person downloaded something from. A record is deleted when no song of
  * it is on the phone.
+ *
+ * A record follows the playlist on the server. [playlists] and [playlistTracks] are the Library's
+ * lists, and each answer the server gives through them, or to a download from the playlist,
+ * updates the records. A cached copy and a failed request change nothing.
+ *
+ * [server] names the server the Library reads. Each record keeps the name of the server it was
+ * last read from, and a list of playlists removes only the records of its own server. A change
+ * of server therefore deletes nothing.
  */
 class Downloads(
     private val cache: TrackCache,
     private val library: LibraryRepository,
     private val scope: CoroutineScope,
     private val playlists: DownloadedPlaylistDao,
+    private val server: String,
 ) {
-    private class Record(val playlist: Playlist, val tracks: List<Track>) {
+    private class Record(val playlist: Playlist, val tracks: List<Track>, val whole: Boolean, val server: String) {
         fun onPhone(pinned: Set<String>): List<Track> = tracks.filter { it.id in pinned }
     }
 
@@ -96,7 +108,7 @@ class Downloads(
     private val records: Flow<List<Record>> = playlists.all().map { rows ->
         rows.map { row ->
             val tracks = runCatching { json.decodeFromString(trackList, row.tracks) }.getOrDefault(emptyList())
-            Record(Playlist(row.playlistId, row.name, tracks.size), tracks)
+            Record(Playlist(row.playlistId, row.name, tracks.size), tracks, row.whole, row.server)
         }
     }
 
@@ -133,6 +145,23 @@ class Downloads(
         records.firstOrNull { it.playlist.id == playlistId }?.onPhone(pinned).orEmpty()
     }
 
+    /** The Library's playlists. The downloaded playlists follow each answer from the server. */
+    fun playlists(): Flow<List<Playlist>> = library.playlists(::followPlaylists)
+
+    /** The Library's song list of a playlist. A downloaded playlist follows each answer from the server. */
+    fun playlistTracks(playlistId: String): Flow<List<Track>> =
+        library.playlistTracks(playlistId) { followTracks(playlistId, it) }
+
+    /**
+     * Asks the server for the playlists and for the song list of each downloaded playlist, so
+     * the downloaded playlists follow the server without the person opening them. It makes one
+     * request, and one more per downloaded playlist. A request that fails changes nothing.
+     */
+    suspend fun refresh() {
+        playlists().collect()
+        records.first().forEach { playlistTracks(it.playlist.id).collect() }
+    }
+
     /** The downloaded tracks of an album in album order, read from the phone only. */
     fun downloadedAlbumTracks(albumId: String): Flow<List<Track>> = cache.pinnedTracks.map { pinned ->
         pinned.filter { it.albumId == albumId }.sortedBy { it.trackNumber ?: Int.MAX_VALUE }
@@ -143,7 +172,7 @@ class Downloads(
      * then recorded and the track is a playlist download. With no playlist it is an own download.
      */
     fun pin(track: Track, from: Playlist? = null) = request(PinTarget.OfTrack(track.id)) {
-        if (from == null) pinEach(listOf(track)) else pinFrom(from) { listOf(track) }
+        if (from == null) pinEach(listOf(track)) else pinFrom(from, whole = false) { listOf(track) }
     }
 
     fun pinAlbum(album: Album) = request(PinTarget.OfAlbum(album.id)) { pinAlbumTracks(album.id) }
@@ -152,20 +181,21 @@ class Downloads(
         library.artistAlbumsNow(artist.id).orEmpty().forEach { pinAlbumTracks(it.id) }
     }
 
-    /** Records [playlist] and downloads every recorded song that is missing, as a playlist download. */
-    fun pinPlaylist(playlist: Playlist) = request(PinTarget.OfPlaylist(playlist.id)) { pinFrom(playlist) { it } }
+    /**
+     * Records [playlist] as downloaded as a whole and downloads every recorded song that is
+     * missing, as a playlist download.
+     */
+    fun pinPlaylist(playlist: Playlist) =
+        request(PinTarget.OfPlaylist(playlist.id)) { pinFrom(playlist, whole = true) { it } }
 
     /**
      * Deletes the record of [playlistId] and each of its playlist downloads that no other record
      * lists. Own downloads stay on the phone (ADR-0008).
      */
     suspend fun unpinPlaylist(playlistId: String) {
-        val (removed, others) = records.first().partition { it.playlist.id == playlistId }
-        val listedElsewhere = others.flatMap { it.tracks }.map { it.id }.toSet()
+        val removed = record(playlistId) ?: return
         playlists.delete(playlistId)
-        removed.flatMap { it.tracks }
-            .filter { it.id !in listedElsewhere && cache.pinReason(it.id) == PinReason.Playlist }
-            .forEach { cache.unpin(it.id) }
+        deletePlaylistDownloads(removed.tracks)
     }
 
     /** Delete every pinned copy under [albums]. It reads the index only, so it works offline. */
@@ -199,22 +229,89 @@ class Downloads(
 
     /**
      * Records [playlist] before the first download, then downloads what [wanted] picks from the
-     * recorded songs. A playlist already on record keeps its song list: the record is a copy
-     * from the day of the first download. It does nothing when no song list can be read.
+     * recorded songs. The song list is asked of the server first, so a playlist already on
+     * record is brought up to date, and keeps its record when the server does not answer. A
+     * playlist that was once downloaded as a [whole] stays so. It does nothing when no song list
+     * can be read.
      *
-     * The record is written again at the end because a removal made during the download deletes
-     * a record that has no song on the phone yet.
+     * The record is written again at the end when it is gone, because a removal made during the
+     * download deletes a record that has no song on the phone yet.
      */
-    private suspend fun pinFrom(playlist: Playlist, wanted: (List<Track>) -> List<Track>) {
-        val recorded = records.first().firstOrNull { it.playlist.id == playlist.id }?.tracks
-            ?: library.playlistTracksNow(playlist.id)
-            ?: return
-        val row = DownloadedPlaylistEntity(playlist.id, playlist.name, json.encodeToString(trackList, recorded))
-        playlists.upsert(row)
-        pinEach(wanted(recorded), PinReason.Playlist)
-        playlists.upsert(row)
+    private suspend fun pinFrom(playlist: Playlist, whole: Boolean, wanted: (List<Track>) -> List<Track>) {
+        val fetched = library.playlistTracksNow(playlist.id) { followTracks(playlist.id, it) }
+        val old = record(playlist.id)
+        val tracks = old?.tracks ?: fetched ?: return
+        val nowWhole = whole || old?.whole == true
+        save(playlist.id, playlist.name, tracks, nowWhole)
+        pinEach(wanted(tracks), PinReason.Playlist)
+        if (record(playlist.id) == null) save(playlist.id, playlist.name, tracks, nowWhole)
         forgetEmptyPlaylists()
     }
+
+    /**
+     * Brings the record of [playlistId] up to date with [onServer], the song list the server
+     * just sent. A song that left the playlist leaves the record, and its copy is deleted when
+     * [deletePlaylistDownloads] allows it. A playlist downloaded as a whole downloads the songs
+     * that are new to the record. A song the person removed from the phone is not new, so it
+     * does not come back.
+     *
+     * It does nothing for a playlist with no record. It also does nothing when [onServer] is
+     * empty: an empty answer is more often a fault than a playlist that lost every song, and
+     * following it would delete the whole download.
+     *
+     * It is not cancellable, so leaving the screen that asked cannot stop it between the record
+     * and the copies.
+     */
+    private suspend fun followTracks(playlistId: String, onServer: List<Track>) = withContext(NonCancellable) {
+        val old = record(playlistId)
+        if (old == null || onServer.isEmpty()) return@withContext
+        save(playlistId, old.playlist.name, onServer, old.whole)
+        val kept = onServer.map { it.id }.toSet()
+        deletePlaylistDownloads(old.tracks.filter { it.id !in kept })
+        val known = old.tracks.map { it.id }.toSet()
+        val added = if (old.whole) onServer.filter { it.id !in known } else emptyList()
+        if (added.isEmpty()) forgetEmptyPlaylists() else request(PinTarget.OfPlaylist(playlistId)) {
+            val listed = record(playlistId)?.tracks.orEmpty().map { it.id }.toSet()
+            pinEach(added.filter { it.id in listed }, PinReason.Playlist)
+            forgetEmptyPlaylists()
+        }
+    }
+
+    /**
+     * Brings the records up to date with [onServer], the playlists the server just sent. A
+     * recorded playlist takes its new name, and one of this [server] that the server no longer
+     * has is removed as [unpinPlaylist] removes it. A record of another server, or of none, stays.
+     *
+     * It does nothing when [onServer] is empty: a server that lists no playlist at all is more
+     * often a fault than a person who deleted every playlist.
+     */
+    private suspend fun followPlaylists(onServer: List<Playlist>) = withContext(NonCancellable) {
+        if (onServer.isEmpty()) return@withContext
+        val names = onServer.associate { it.id to it.name }
+        records.first().forEach { record ->
+            val name = names[record.playlist.id]
+            when {
+                name == null -> if (record.server == server) unpinPlaylist(record.playlist.id)
+                name != record.playlist.name -> save(record.playlist.id, name, record.tracks, record.whole)
+            }
+        }
+    }
+
+    /**
+     * Deletes each of [tracks] that is a playlist download and that no record lists (ADR-0008).
+     * Call it after the record that listed them is changed or deleted.
+     */
+    private suspend fun deletePlaylistDownloads(tracks: List<Track>) {
+        val listed = records.first().flatMap { it.tracks }.map { it.id }.toSet()
+        tracks.filter { it.id !in listed && cache.pinReason(it.id) == PinReason.Playlist }
+            .forEach { cache.unpin(it.id) }
+    }
+
+    private suspend fun record(playlistId: String): Record? =
+        records.first().firstOrNull { it.playlist.id == playlistId }
+
+    private suspend fun save(playlistId: String, name: String, tracks: List<Track>, whole: Boolean) =
+        playlists.upsert(DownloadedPlaylistEntity(playlistId, name, json.encodeToString(trackList, tracks), whole, server))
 
     /** A track that fails does not stop the ones after it. */
     private suspend fun pinEach(tracks: List<Track>, reason: PinReason = PinReason.Own) =

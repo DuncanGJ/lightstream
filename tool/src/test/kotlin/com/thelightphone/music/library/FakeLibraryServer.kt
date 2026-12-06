@@ -7,16 +7,17 @@ import com.thelightphone.music.model.SearchResults
 import com.thelightphone.music.model.Track
 import java.io.IOException
 
-/** A server holding a fixed library. [offline] makes every call fail the way a dead network does. */
+/** A server holding a library. [offline] makes every call fail the way a dead network does. */
 class FakeLibraryServer(
-    private val offline: Boolean = false,
+    var offline: Boolean = false,
     private val artists: List<Artist> = emptyList(),
     private val artistAlbums: List<Album> = emptyList(),
     private val albums: List<Album> = emptyList(),
     private val searchResults: SearchResults = SearchResults(emptyList(), emptyList(), emptyList()),
     private val songs: List<Track> = emptyList(),
     private val albumTracks: Map<String, List<Track>> = emptyMap(),
-    private val playlistTracks: Map<String, List<Track>> = emptyMap(),
+    var playlistTracks: Map<String, List<Track>> = emptyMap(),
+    var playlists: List<Playlist> = emptyList(),
 ) : LibraryServer {
     var albumPageRequests = 0
         private set
@@ -35,7 +36,7 @@ class FakeLibraryServer(
         albumTrackRequests++
         return answer(albumTracks[albumId].orEmpty())
     }
-    override suspend fun getPlaylists() = answer(emptyList<Playlist>())
+    override suspend fun getPlaylists() = answer(playlists)
     override suspend fun getPlaylistTracks(playlistId: String) = answer(playlistTracks[playlistId].orEmpty())
     override suspend fun search(query: String) = answer(searchResults)
     override suspend fun getSongs(offset: Int, count: Int) = answer(songs.drop(offset).take(count))

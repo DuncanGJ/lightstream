@@ -30,6 +30,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 
+/** Tells one server and account from another without storing the address a second time. */
+private fun ServerCredentials.serverName(): String = "$kind|$baseUrl|$username".hashCode().toString()
+
 /** The one place a [ServerKind] becomes its client. */
 internal fun musicServer(creds: ServerCredentials, http: HttpClient, bitrateKbps: () -> Int): MusicServer =
     when (creds.kind) {
@@ -111,8 +114,9 @@ class SessionController(
         )
         val art = AlbumArt(client, artDir, AndroidArtCodec)
         val library = LibraryRepository(client, metadataDb.metadataDao())
-        val session = Session(client, library, player, cache, Downloads(cache, library, scope, db.downloadedPlaylistDao()), art)
+        val session = Session(client, library, player, cache, Downloads(cache, library, scope, db.downloadedPlaylistDao(), creds.serverName()), art)
         _session.value = session
+        scope.launch { session.downloads.refresh() }
         warmArtWith(session)
         return session
     }
