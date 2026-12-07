@@ -104,6 +104,10 @@ class JellyfinClient(
     override suspend fun getPlaylistTracks(playlistId: String): List<Track> =
         items("/Playlists/${playlistId.encodeURLParameter()}/Items").filter { it.type == "Audio" }.map { it.toTrack() }
 
+    /** Asked by a list of ids: Jellyfin 12.4 answers `/Items/{id}` for an unknown id with an item that is no song. */
+    override suspend fun hasSong(trackId: String): Boolean =
+        items("/Items", "Ids" to trackId).singleOrNull()?.type == "Audio"
+
     override suspend fun search(query: String): SearchResults {
         val found = items(
             "/Items",

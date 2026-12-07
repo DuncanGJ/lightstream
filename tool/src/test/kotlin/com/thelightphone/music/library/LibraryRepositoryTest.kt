@@ -167,6 +167,22 @@ class LibraryRepositoryTest {
         assertEquals(4, heard)
     }
 
+    @Test
+    fun `the song count of a playlist and the check of a song are answered by the server or not at all`() = runBlocking {
+        val server = FakeLibraryServer(playlists = listOf(Playlist("pl1", "Mix", 3)), lostSongs = setOf("gone"))
+        val repo = LibraryRepository(server, FakeMetadataDao(), now = { 42L })
+        repo.playlists().toList()
+
+        assertEquals(3, repo.playlistSongCountNow("pl1"))
+        assertEquals(null, repo.playlistSongCountNow("pl2"))
+        assertEquals(true, repo.serverHasSong("t1"))
+        assertEquals(false, repo.serverHasSong("gone"))
+
+        server.offline = true
+        assertEquals(null, repo.playlistSongCountNow("pl1"))
+        assertEquals(false, repo.serverHasSong("t1"))
+    }
+
     /** Domain-shaped Album JSON exactly as the repository persists it (no field omitted). */
     private fun cachedAlbumJson(id: String, name: String) =
         """[{"id":"$id","name":"$name","artist":null,"artistId":null,"year":null,"songCount":1}]"""

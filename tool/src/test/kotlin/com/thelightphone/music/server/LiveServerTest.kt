@@ -63,6 +63,8 @@ class LiveServerTest {
         }
 
         assertEquals(5, server.getSongs(offset = 0, count = 5).size, "$name: a page of songs")
+        assertTrue(server.hasSong(track.id), "$name: has ${track.title}")
+        assertTrue(runCatching { server.hasSong("0") }.getOrDefault(false).not(), "$name: has no song 0")
         assertTrue(server.search(track.title).tracks.isNotEmpty(), "$name: search for ${track.title}")
         server.getPlaylists().firstOrNull { it.songCount > 0 }?.let {
             assertTrue(server.getPlaylistTracks(it.id).isNotEmpty(), "$name: tracks of playlist ${it.name}")

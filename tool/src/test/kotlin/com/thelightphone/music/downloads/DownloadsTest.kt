@@ -55,6 +55,7 @@ private class Fixture(
         artistAlbums = ALBUMS,
         albumTracks = mapOf(FIRST.id to listOf(T1, T2), SECOND.id to listOf(T3)),
         playlistTracks = mapOf(MIX.id to listOf(T3, T1), DRIVE.id to listOf(T1)),
+        playlists = listOf(MIX, DRIVE),
     )
     val cache = TrackCache(
         dao = FakeCacheDao(),
@@ -87,8 +88,10 @@ private class Fixture(
     /** What a playlist's screen does when it opens: it asks the server for the song list. */
     suspend fun open(playlist: Playlist) = downloads.playlistTracks(playlist.id).collect()
 
+    /** The playlist changes on a healthy server: its song list, and its count in the list of playlists. */
     fun serverLists(playlist: Playlist, vararg songs: Track) {
         libraryServer.playlistTracks += playlist.id to songs.toList()
+        libraryServer.playlists = libraryServer.playlists.map { if (it.id == playlist.id) it.copy(songCount = songs.size) else it }
     }
 }
 
@@ -542,6 +545,51 @@ class DownloadsTest {
 
         assertEquals(listOf(T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
         assertNotNull(f.cache.localPath("t3"))
+        assertEquals(emptyList(), f.libraryServer.songsAsked)
+    }
+
+    @Test
+    fun `a song that left a playlist keeps its copy when the server no longer has the song`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.serverLists(MIX, T1)
+        f.libraryServer.lostSongs = setOf("t3")
+
+        f.open(MIX)
+
+        assertEquals(listOf(T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+        assertNotNull(f.cache.localPath("t3"))
+        assertEquals(listOf("t3"), f.libraryServer.songsAsked)
+    }
+
+    @Test
+    fun `a shorter song list changes nothing when the list of playlists gives another count`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.libraryServer.playlistTracks += MIX.id to listOf(T1, T2)
+        f.libraryServer.playlists = listOf(MIX.copy(songCount = 3), DRIVE)
+
+        f.open(MIX)
+
+        assertEquals(listOf(T3, T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+        assertNotNull(f.cache.localPath("t3"))
+        assertEquals(listOf("t3", "t1"), f.requested)
+    }
+
+    @Test
+    fun `a shorter song list changes nothing when the list of playlists lacks the playlist`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.libraryServer.playlistTracks += MIX.id to listOf(T1)
+        f.libraryServer.playlists = listOf(DRIVE)
+
+        f.open(MIX)
+
+        assertEquals(listOf(T3, T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+        assertNotNull(f.cache.localPath("t3"))
     }
 
     @Test
@@ -633,6 +681,80 @@ class DownloadsTest {
         assertEquals(listOf(MIX), f.downloads.downloadedPlaylists.first())
         assertNotNull(f.cache.localPath("t3"))
         assertNotNull(f.cache.localPath("t1"))
+    }
+
+    @Test
+    fun `a song list for an id recorded under another server changes nothing`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        val other = FakeLibraryServer(
+            playlists = listOf(MIX.copy(name = "Theirs")),
+            playlistTracks = mapOf(MIX.id to listOf(T2)),
+        )
+        val onOther = Downloads(f.cache, LibraryRepository(other, FakeMetadataDao()), this, f.playlistDao, server = "other")
+
+        onOther.refresh()
+        onOther.playlistTracks(MIX.id).collect()
+        onOther.refresh()
+
+        assertEquals(listOf(MIX), f.downloads.downloadedPlaylists.first())
+        assertEquals(listOf(T3, T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+        assertNotNull(f.cache.localPath("t3"))
+        assertNotNull(f.cache.localPath("t1"))
+    }
+
+    @Test
+    fun `a download from a playlist whose id another server's record has keeps that server's copies`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        val theirs = MIX.copy(name = "Theirs")
+        val other = FakeLibraryServer(playlists = listOf(theirs), playlistTracks = mapOf(MIX.id to listOf(T2)))
+        val onOther = Downloads(f.cache, LibraryRepository(other, FakeMetadataDao()), this, f.playlistDao, server = "other")
+
+        onOther.pinPlaylist(theirs)
+        onOther.downloadedPlaylistTracks(MIX.id).first { it == listOf(T2) }
+        onOther.refresh()
+
+        assertEquals(listOf("t3", "t1", "t2"), f.requested)
+        assertNotNull(f.cache.localPath("t3"))
+        assertNotNull(f.cache.localPath("t1"))
+    }
+
+    @Test
+    fun `a list of playlists renames a record that names no server and never removes it`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        val before = Downloads(f.cache, LibraryRepository(f.libraryServer, FakeMetadataDao()), this, f.playlistDao, server = "")
+        before.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        val mixed = MIX.copy(name = "Mixed")
+
+        f.libraryServer.playlists = listOf(mixed)
+        f.openPlaylists()
+        f.libraryServer.playlists = listOf(DRIVE)
+        f.openPlaylists()
+
+        assertEquals(listOf(mixed), f.downloads.downloadedPlaylists.first())
+        assertNotNull(f.cache.localPath("t3"))
+    }
+
+    @Test
+    fun `a record that names no server follows the first song list it is given`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        val before = Downloads(f.cache, LibraryRepository(f.libraryServer, FakeMetadataDao()), this, f.playlistDao, server = "")
+        before.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.serverLists(MIX, T1)
+        f.libraryServer.playlists = listOf(MIX.copy(songCount = 1))
+
+        f.downloads.refresh()
+
+        assertEquals(listOf(T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+        assertNull(f.cache.localPath("t3"))
+        f.libraryServer.playlists = listOf(DRIVE)
+        f.openPlaylists()
+        assertEquals(emptyList(), f.downloads.downloadedPlaylists.first())
     }
 
     @Test

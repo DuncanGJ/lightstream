@@ -26,6 +26,7 @@ data class SubsonicResponse(
     val searchResult3: SearchResult3 = SearchResult3(),
     val playlists: Playlists = Playlists(),
     val playlist: PlaylistWithSongs? = null,
+    val song: SongItem? = null,
 )
 
 @Serializable

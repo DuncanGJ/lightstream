@@ -114,6 +114,20 @@ class SubsonicClientTest {
     }
 
     @Test
+    fun `hasSong asks for the one song, and fails when the server has no such song`() = runBlocking<Unit> {
+        val song = """{"subsonic-response":{"status":"ok","version":"1.16.1","song":{"id":"t1","title":"One"}}}"""
+        val gone = """{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"Song not found"}}}"""
+        val (has, engine) = client(response = song)
+
+        assertTrue(has.hasSong("t1"))
+
+        assertEquals("/rest/getSong", engine.requestHistory.single().url.encodedPath)
+        assertEquals("t1", engine.requestHistory.single().url.parameters["id"])
+        assertFalse(client(response = OK_EMPTY).first.hasSong("t1"))
+        assertFailsWith<ServerException> { client(response = gone).first.hasSong("t1") }
+    }
+
+    @Test
     fun `server errors raise ServerException carrying the server's message`() = runBlocking {
         val (client, _) = client(response = ERROR_AUTH)
 
