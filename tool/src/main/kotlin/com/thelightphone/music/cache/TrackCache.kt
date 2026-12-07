@@ -117,6 +117,7 @@ class TrackCache(
      * A pinned download that is already [PinReason.Own] stays so, whatever [reason] says; any
      * other copy takes [reason].
      * Throws what the download threw, and then the track is as it was before the call.
+     * An [unpin] of the track while this runs wins: the copy is deleted when the download ends.
      */
     suspend fun pin(track: Track, reason: PinReason = PinReason.Own) = withContext(Dispatchers.IO) {
         pinAsked.update { it + track.id }
@@ -125,6 +126,7 @@ class TrackCache(
             val kept = if (cached && pinReason(track.id) == PinReason.Own) PinReason.Own else reason
             if (!cached) download(track.id, pinned = true)
             dao.pin(track.id, json.encodeToString(Track.serializer(), track), kept)
+            if (track.id !in pinAsked.value) unpin(track.id)
         } catch (e: Throwable) {
             pinAsked.update { it - track.id }
             throw e

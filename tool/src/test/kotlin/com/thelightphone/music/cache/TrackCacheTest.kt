@@ -169,6 +169,29 @@ class TrackCacheTest {
     }
 
     @Test
+    fun `a track unpinned during its download is not downloaded when the download ends`() = runBlocking<Unit> {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val dao = FakeCacheDao()
+        val dir = createTempDirectory("trackcache-test").toFile()
+        val cache = TrackCache(dao, { _, into -> started.complete(Unit); gate.await(); into.writeText(BODY) }, dir)
+        val pin = launch { cache.pin(track("t1")) }
+        started.await()
+
+        cache.unpin("t1")
+        gate.complete(Unit)
+        pin.join()
+
+        assertNull(cache.localPath("t1"))
+        assertEquals(emptyMap(), cache.pinStates.first())
+        assertEquals(emptyList(), dir.list().orEmpty().toList())
+
+        cache.pin(track("t1"))
+        assertEquals(PinState.Downloaded, cache.pinStates.first()["t1"])
+        assertEquals(BODY, File(assertNotNull(cache.localPath("t1"))).readText())
+    }
+
+    @Test
     fun `a pin that fails offline leaves the track not downloaded and no file behind`() = runBlocking<Unit> {
         val f = Fixture()
         f.server.offline = true
