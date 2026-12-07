@@ -169,6 +169,22 @@ class QueueTest {
     }
 
     @Test
+    fun `clear empties what will play and keeps what did`() = runBlocking {
+        val queue = Queue()
+        queue.addPlayNext(track("early"))
+        queue.start(ListSource("Album A", listOf(track("a1"), track("a2"), track("a3"))), 0)
+        queue.next()
+        queue.addPlayNext(track("x"))
+
+        queue.clear()
+
+        assertEquals(null, queue.current.value)
+        assertEquals(emptyList(), queue.upcoming(10))
+        assertEquals(null, queue.next(userSkip = true), "nothing is left to start")
+        assertEquals(listOf("a1", "a2"), queue.recentHistory(10).map { it.id })
+    }
+
+    @Test
     fun `moveUpcoming swaps items across the overlay-source boundary`() = runBlocking {
         val queue = Queue()
         val albumA = ListSource("Album A", listOf(track("a1"), track("a2"), track("a3")))

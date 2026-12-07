@@ -534,6 +534,45 @@ class PlayerTest {
     }
 
     @Test
+    fun `stop while already stopped clears the queue`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        f.player.addToQueue(track("x"))
+        awaitUntil("queued") { f.player.upcomingIds() == listOf("x", "a2") }
+        f.player.stop()
+        awaitUntil("stopped") { f.player.state.value.status == PlaybackStatus.STOPPED }
+        assertFalse(f.controller.cleared, "the first stop only parks the track")
+
+        f.player.stop()
+
+        awaitUntil("nothing is current") { f.player.current.value == null }
+        awaitUntil("unloaded") { f.controller.cleared }
+        awaitUntil("nothing is upcoming") { f.player.upcomingIds().isEmpty() }
+        f.player.playNextInQueue()
+        delay(50)
+        assertEquals(1, f.controller.windows.size, "nothing is left to start")
+        f.player.release()
+    }
+
+    @Test
+    fun `stop while paused parks the track and keeps the queue`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        f.player.togglePlayPause()
+        awaitUntil("paused") { f.player.state.value.status == PlaybackStatus.PAUSED }
+
+        f.player.stop()
+
+        awaitUntil("stopped") { f.player.state.value.status == PlaybackStatus.STOPPED }
+        assertEquals("a1", f.player.current.value?.id)
+        assertEquals(listOf("a2"), f.player.upcomingIds())
+        assertFalse(f.controller.cleared)
+        f.player.release()
+    }
+
+    @Test
     fun `adding to the queue while playing never restarts the current song`() = runBlocking {
         val f = Fixture(this)
         f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"))), 0)

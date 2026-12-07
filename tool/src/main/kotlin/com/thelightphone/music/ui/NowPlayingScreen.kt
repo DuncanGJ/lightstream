@@ -179,7 +179,7 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
                 LightIcon(
                     icon = LightIcons.STOP,
                     size = TRANSPORT_ICON,
-                    contentDescription = "stop (parks the track at the start)",
+                    contentDescription = if (stopped) "clear the queue" else "stop (parks the track at the start)",
                     modifier = Modifier.lightClickable { player.stop() },
                 )
             }
