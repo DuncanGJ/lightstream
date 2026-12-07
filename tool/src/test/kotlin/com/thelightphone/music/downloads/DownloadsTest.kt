@@ -636,6 +636,80 @@ class DownloadsTest {
     }
 
     @Test
+    fun `a song list for an id recorded under another server changes nothing`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        val other = FakeLibraryServer(
+            playlists = listOf(MIX.copy(name = "Theirs")),
+            playlistTracks = mapOf(MIX.id to listOf(T2)),
+        )
+        val onOther = Downloads(f.cache, LibraryRepository(other, FakeMetadataDao()), this, f.playlistDao, server = "other")
+
+        onOther.refresh()
+        onOther.playlistTracks(MIX.id).collect()
+        onOther.refresh()
+
+        assertEquals(listOf(MIX), f.downloads.downloadedPlaylists.first())
+        assertEquals(listOf(T3, T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+        assertNotNull(f.cache.localPath("t3"))
+        assertNotNull(f.cache.localPath("t1"))
+    }
+
+    @Test
+    fun `a download from a playlist whose id another server's record has keeps that server's copies`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        f.downloads.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        val theirs = MIX.copy(name = "Theirs")
+        val other = FakeLibraryServer(playlists = listOf(theirs), playlistTracks = mapOf(MIX.id to listOf(T2)))
+        val onOther = Downloads(f.cache, LibraryRepository(other, FakeMetadataDao()), this, f.playlistDao, server = "other")
+
+        onOther.pinPlaylist(theirs)
+        onOther.downloadedPlaylistTracks(MIX.id).first { it == listOf(T2) }
+        onOther.refresh()
+
+        assertEquals(listOf("t3", "t1", "t2"), f.requested)
+        assertNotNull(f.cache.localPath("t3"))
+        assertNotNull(f.cache.localPath("t1"))
+    }
+
+    @Test
+    fun `a list of playlists renames a record that names no server and never removes it`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        val before = Downloads(f.cache, LibraryRepository(f.libraryServer, FakeMetadataDao()), this, f.playlistDao, server = "")
+        before.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        val mixed = MIX.copy(name = "Mixed")
+
+        f.libraryServer.playlists = listOf(mixed)
+        f.openPlaylists()
+        f.libraryServer.playlists = listOf(DRIVE)
+        f.openPlaylists()
+
+        assertEquals(listOf(mixed), f.downloads.downloadedPlaylists.first())
+        assertNotNull(f.cache.localPath("t3"))
+    }
+
+    @Test
+    fun `a record that names no server follows the first song list it is given`() = runBlocking<Unit> {
+        val f = Fixture(this)
+        val before = Downloads(f.cache, LibraryRepository(f.libraryServer, FakeMetadataDao()), this, f.playlistDao, server = "")
+        before.pinPlaylist(MIX)
+        f.awaitPlaylist(GroupPinState.All)
+        f.serverLists(MIX, T1)
+        f.libraryServer.playlists = listOf(MIX.copy(songCount = 1))
+
+        f.downloads.refresh()
+
+        assertEquals(listOf(T1), f.downloads.downloadedPlaylistTracks(MIX.id).first())
+        assertNull(f.cache.localPath("t3"))
+        f.libraryServer.playlists = listOf(DRIVE)
+        f.openPlaylists()
+        assertEquals(emptyList(), f.downloads.downloadedPlaylists.first())
+    }
+
+    @Test
     fun `a playlist deleted on the server keeps own downloads and songs of another downloaded playlist`() = runBlocking<Unit> {
         val f = Fixture(this)
         f.downloads.pin(T3)

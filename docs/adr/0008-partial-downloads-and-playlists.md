@@ -157,6 +157,17 @@ therefore names the server it was last read from, and a list of playlists remove
 records of its own server. A record made before this was built names no server. It is never
 removed this way until its song list is read from a server again.
 
+**Only its own server changes a record.** Some servers number their playlists, so playlist 1 of
+the new server is not playlist 1 of the old one. A song list or a name from the new server
+changes nothing in a record of the old one, and the tool does not ask the new server for it when
+it starts. A record that names no server takes the first song list it is given and names that
+server from then on. A list of playlists can rename such a record and never makes it name a
+server.
+
+The phone keeps one record for one playlist id. When the person downloads from a playlist whose
+id a record of another server already has, the new playlist takes the record. The copies of the
+old one stay on the phone as songs and are no longer listed as a playlist.
+
 ## The case left unsolved
 
 The person downloads a playlist, or songs from its screen. Later they want one of those songs

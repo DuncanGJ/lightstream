@@ -232,7 +232,8 @@ its name, its song list and the order, and a failed request changes nothing. A p
 downloaded from its row is *whole* and also downloads the songs added on the server. A playlist
 with only songs picked on its screen is *hand-picked* and downloads nothing new. A song removed
 on the server, or a playlist deleted there, is removed the way the person removes a playlist's
-download.
+download. Only the server a downloaded playlist was last read from changes it: another server's
+playlist with the same id is a different playlist.
 Songs, Albums, Artists and Playlists each list what is downloaded under "Downloaded", read from
 the phone with no network: the downloaded tracks by title, the albums and the artists with at
 least one downloaded track, and the downloaded playlists. The downloaded songs are the

@@ -84,8 +84,9 @@ data class GroupPins(
  * updates the records. A cached copy and a failed request change nothing.
  *
  * [server] names the server the Library reads. Each record keeps the name of the server it was
- * last read from, and a list of playlists removes only the records of its own server. A change
- * of server therefore deletes nothing.
+ * last read from, and only an answer of that server changes it. Playlist ids of two servers may
+ * be equal, so a change of server deletes nothing. A record that names no server takes the
+ * first song list it is given, and that server's name with it.
  */
 class Downloads(
     private val cache: TrackCache,
@@ -96,6 +97,9 @@ class Downloads(
 ) {
     private class Record(val playlist: Playlist, val tracks: List<Track>, val whole: Boolean, val server: String) {
         fun onPhone(pinned: Set<String>): List<Track> = tracks.filter { it.id in pinned }
+
+        /** False when the record was last read from a server other than [server]. */
+        fun follows(server: String): Boolean = this.server.isEmpty() || this.server == server
     }
 
     private val oneAtATime = Mutex()
@@ -153,13 +157,13 @@ class Downloads(
         library.playlistTracks(playlistId) { followTracks(playlistId, it) }
 
     /**
-     * Asks the server for the playlists and for the song list of each downloaded playlist, so
-     * the downloaded playlists follow the server without the person opening them. It makes one
-     * request, and one more per downloaded playlist. A request that fails changes nothing.
+     * Asks the server for the playlists and for the song list of each playlist downloaded from
+     * it, so the downloaded playlists follow the server without the person opening them. It
+     * makes one request, and one more per such playlist. A request that fails changes nothing.
      */
     suspend fun refresh() {
         playlists().collect()
-        records.first().forEach { playlistTracks(it.playlist.id).collect() }
+        records.first().filter { it.follows(server) }.forEach { playlistTracks(it.playlist.id).collect() }
     }
 
     /** The downloaded tracks of an album in album order, read from the phone only. */
@@ -232,14 +236,15 @@ class Downloads(
      * recorded songs. The song list is asked of the server first, so a playlist already on
      * record is brought up to date, and keeps its record when the server does not answer. A
      * playlist that was once downloaded as a [whole] stays so. It does nothing when no song list
-     * can be read.
+     * can be read. A record of another server with the same id is replaced, and its copies stay
+     * on the phone.
      *
      * The record is written again at the end when it is gone, because a removal made during the
      * download deletes a record that has no song on the phone yet.
      */
     private suspend fun pinFrom(playlist: Playlist, whole: Boolean, wanted: (List<Track>) -> List<Track>) {
         val fetched = library.playlistTracksNow(playlist.id) { followTracks(playlist.id, it) }
-        val old = record(playlist.id)
+        val old = record(playlist.id)?.takeIf { it.follows(server) }
         val tracks = old?.tracks ?: fetched ?: return
         val nowWhole = whole || old?.whole == true
         save(playlist.id, playlist.name, tracks, nowWhole)
@@ -255,7 +260,8 @@ class Downloads(
      * that are new to the record. A song the person removed from the phone is not new, so it
      * does not come back.
      *
-     * It does nothing for a playlist with no record. It also does nothing when [onServer] is
+     * It does nothing for a playlist with no record, and nothing for a record of another server,
+     * whose playlist only shares the id. It also does nothing when [onServer] is
      * empty: an empty answer is more often a fault than a playlist that lost every song, and
      * following it would delete the whole download.
      *
@@ -264,7 +270,7 @@ class Downloads(
      */
     private suspend fun followTracks(playlistId: String, onServer: List<Track>) = withContext(NonCancellable) {
         val old = record(playlistId)
-        if (old == null || onServer.isEmpty()) return@withContext
+        if (old == null || !old.follows(server) || onServer.isEmpty()) return@withContext
         save(playlistId, old.playlist.name, onServer, old.whole)
         val kept = onServer.map { it.id }.toSet()
         deletePlaylistDownloads(old.tracks.filter { it.id !in kept })
@@ -280,7 +286,8 @@ class Downloads(
     /**
      * Brings the records up to date with [onServer], the playlists the server just sent. A
      * recorded playlist takes its new name, and one of this [server] that the server no longer
-     * has is removed as [unpinPlaylist] removes it. A record of another server, or of none, stays.
+     * has is removed as [unpinPlaylist] removes it. A record of another server is left as it is,
+     * and a record of none is only renamed: it still names no server.
      *
      * It does nothing when [onServer] is empty: a server that lists no playlist at all is more
      * often a fault than a person who deleted every playlist.
@@ -292,7 +299,8 @@ class Downloads(
             val name = names[record.playlist.id]
             when {
                 name == null -> if (record.server == server) unpinPlaylist(record.playlist.id)
-                name != record.playlist.name -> save(record.playlist.id, name, record.tracks, record.whole)
+                name != record.playlist.name ->
+                    if (record.follows(server)) save(record.playlist.id, name, record.tracks, record.whole, record.server)
             }
         }
     }
@@ -310,8 +318,13 @@ class Downloads(
     private suspend fun record(playlistId: String): Record? =
         records.first().firstOrNull { it.playlist.id == playlistId }
 
-    private suspend fun save(playlistId: String, name: String, tracks: List<Track>, whole: Boolean) =
-        playlists.upsert(DownloadedPlaylistEntity(playlistId, name, json.encodeToString(trackList, tracks), whole, server))
+    private suspend fun save(
+        playlistId: String,
+        name: String,
+        tracks: List<Track>,
+        whole: Boolean,
+        server: String = this.server,
+    ) = playlists.upsert(DownloadedPlaylistEntity(playlistId, name, json.encodeToString(trackList, tracks), whole, server))
 
     /** A track that fails does not stop the ones after it. */
     private suspend fun pinEach(tracks: List<Track>, reason: PinReason = PinReason.Own) =
