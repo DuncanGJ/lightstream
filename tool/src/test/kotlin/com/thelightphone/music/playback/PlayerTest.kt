@@ -828,6 +828,38 @@ class PlayerTest {
     }
 
     @Test
+    fun `a stream that plays on with no duration is fetched before any seek`() = runBlocking {
+        val f = Fixture(this)
+        f.controller.durationOnPlay = 0
+        f.player.playFrom(ListSource("A", listOf(timed("a1"), timed("a2"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        delay(50)
+        assertFalse("a1" in f.cache.prefetchRequests, "a stream that has only just started may still report its length")
+
+        f.controller.setPosition(Player.SEEK_FETCH_AFTER_MS)
+        awaitUntil("the track's file is fetched") { "a1" in f.cache.prefetchRequests }
+        f.player.seekTo(60_000)
+
+        awaitUntil("restarted from the file") { f.controller.windows.size == 2 }
+        assertEquals(AudioSource.Local("/cache/a1.mp3"), f.controller.nowPlaying?.source)
+        assertEquals(60_000, f.player.state.value.positionMs)
+        f.player.release()
+    }
+
+    @Test
+    fun `a stream that reports its duration is not fetched`() = runBlocking {
+        val f = Fixture(this)
+        f.player.playFrom(ListSource("A", listOf(timed("a1"), timed("a2"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+
+        f.controller.setPosition(Player.SEEK_FETCH_AFTER_MS)
+        delay(100)
+
+        assertFalse("a1" in f.cache.prefetchRequests, "its seeks already work, so a download would only spend data")
+        f.player.release()
+    }
+
+    @Test
     fun `a seek on a stream with no duration restarts the track from its file at that position`() = runBlocking {
         val f = Fixture(this)
         f.controller.durationOnPlay = 0

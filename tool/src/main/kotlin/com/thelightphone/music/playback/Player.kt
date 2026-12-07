@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -158,13 +159,35 @@ class Player(
     val seekUnavailable: SharedFlow<Unit> = _seekUnavailable
 
     private var seekFetch: Job? = null
+    private var seekFetchTrackId: String? = null
+
+    init {
+        ownScope.launch {
+            combine(controller.state, queue.current, leaving) { seam, track, leaving ->
+                track?.takeIf { leaving == null && seam.playsOnWithoutDuration() }
+            }.distinctUntilChanged().collect { it?.let(::fetchForSeek) }
+        }
+    }
+
+    /**
+     * Downloads [track] so that a seek on it can restart it from its file. The server is already
+     * transcoding it for the stream, so the earlier this starts, the less a seek has to wait. One
+     * track at a time: a fetch for a track that is no longer current is dropped.
+     */
+    private fun fetchForSeek(track: Track) {
+        if (seekFetchTrackId == track.id && seekFetch?.isActive == true) return
+        seekFetch?.cancel()
+        seekFetchTrackId = track.id
+        seekFetch = scope.launch { cache.prefetch(listOf(track)) }
+    }
 
     /**
      * Scrub within the current track; a no-op with nothing playing.
      *
      * A stream sent without its length never resolves a duration, and the SDK player drops every
      * seek on it. Such a track restarts at [positionMs] from its cache file. Without a file, the
-     * seek is reported on [seekUnavailable] and the file is fetched, so a later seek works.
+     * seek is reported on [seekUnavailable]. The file is fetched once such a stream has played
+     * for [SEEK_FETCH_AFTER_MS], or at the first seek if that comes sooner, so a later seek works.
      * shortcut: the restart also resumes a paused track; give the seam a paused start if that matters.
      */
     fun seekTo(positionMs: Int) {
@@ -180,7 +203,7 @@ class Player(
                 pushWindow(queue.playbackWindow(WINDOW_DEPTH), positionMs)
             } else {
                 _seekUnavailable.tryEmit(Unit)
-                if (seekFetch?.isActive != true) seekFetch = launch { cache.prefetch(listOf(track)) }
+                fetchForSeek(track)
             }
         }
     }
@@ -408,6 +431,12 @@ class Player(
         /** Previous restarts the track at or past this position; before it, it steps back. */
         const val RESTART_THRESHOLD_MS = 1_500
 
+        /**
+         * A stream still without a duration this far in was sent without its length. Before this
+         * it may only be unprepared, and fetching it would spend data on a stream that can seek.
+         */
+        const val SEEK_FETCH_AFTER_MS = 5_000
+
         /** The states in which a seek moves loaded audio, and so needs a resolved duration. */
         private val SEEK_NEEDS_DURATION = setOf(PlaybackStatus.PLAYING, PlaybackStatus.BUFFERING, PlaybackStatus.PAUSED)
     }
@@ -419,6 +448,9 @@ internal fun previousRestarts(positionMs: Int): Boolean = positionMs >= Player.R
 /** Where a nudge lands: clamped to the track, and to zero while the duration is still unknown. */
 internal fun nudgedPosition(positionMs: Int, durationMs: Int, deltaMs: Int): Int =
     (positionMs + deltaMs).coerceIn(0, durationMs.coerceAtLeast(0))
+
+private fun PlaybackState.playsOnWithoutDuration(): Boolean =
+    status == PlaybackStatus.PLAYING && durationMs == 0 && positionMs >= Player.SEEK_FETCH_AFTER_MS
 
 /** The library's duration, in the milliseconds the platform's now-playing surfaces expect. */
 private fun Track.durationMs(): Long? = durationSec?.let { it * 1000L }
