@@ -218,6 +218,26 @@ class TrackCacheTest {
     }
 
     @Test
+    fun `a track whose id is not a file name downloads into the cache folder`() = runBlocking<Unit> {
+        val f = Fixture()
+
+        listOf("a/b", "../escape", "a_b", "a%2Fb").forEach { f.cache.pin(track(it)) }
+
+        val files = listOf("a/b", "../escape", "a_b", "a%2Fb").map { File(assertNotNull(f.cache.localPath(it))) }
+        assertEquals(4, files.distinct().size, "two ids must not share a file")
+        files.forEach { assertEquals(f.dir.canonicalFile, it.canonicalFile.parentFile) }
+    }
+
+    @Test
+    fun `a track whose id is a file name keeps the file name it had`() = runBlocking<Unit> {
+        val f = Fixture()
+
+        f.cache.prefetch(listOf(track("al-3f9c_0.B")))
+
+        assertEquals(File(f.dir, "al-3f9c_0.B.mp3").absolutePath, f.cache.localPath("al-3f9c_0.B"))
+    }
+
+    @Test
     fun `a part file left by a download that never ended is deleted when the cache starts`() {
         val dir = createTempDirectory("trackcache-test").toFile()
         File(dir, "download123.part").writeText("1234")

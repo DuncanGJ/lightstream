@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
+import java.net.URLEncoder
 
 data class CacheUsage(val bytes: Long, val tracks: Int)
 
@@ -151,7 +152,7 @@ class TrackCache(
 
     /** Writes beside the target and renames, so a failed write never leaves half a track. */
     private suspend fun download(trackId: String, pinned: Boolean = false) {
-        val file = File(dir, "$trackId.mp3")
+        val file = File(dir, fileNameFor(trackId))
         val part = synchronized(running) { File.createTempFile("download", PART_SUFFIX, dir).also { running += it } }
         try {
             server.downloadTrack(trackId, part)
@@ -163,6 +164,14 @@ class TrackCache(
         dao.insertIfAbsent(CachedTrackEntity(trackId, file.absolutePath, file.length(), now(), pinned))
         evictIfNeeded()
     }
+
+    /**
+     * An id of letters, digits, `.`, `_` and `-` is its own file name, so copies saved under the
+     * bare id are still found. Any other character is escaped, which keeps the file in [dir] and
+     * gives two ids two files. The cover names of `AlbumArt` map every such character to `_`,
+     * which would give `a/b` and `a_b` one file.
+     */
+    private fun fileNameFor(trackId: String) = URLEncoder.encode(trackId, "UTF-8") + ".mp3"
 
     /** The rolling copies' footprint, for the Settings readout. Pinned downloads are not counted. */
     suspend fun usage(): CacheUsage = withContext(Dispatchers.IO) {
