@@ -1,9 +1,9 @@
 package com.thelightphone.music.art
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
 
 /** The platform half of album art: image bytes ↔ luminance. Android-backed in production, faked in tests. */
 interface ArtCodec {
@@ -35,14 +35,25 @@ class AlbumArt(
 
     suspend fun png(coverArtId: String): ByteArray? = withContext(Dispatchers.IO) {
         synchronized(memory) { memory[coverArtId] }?.let { return@withContext it }
-        // An unreachable server is "no art" too. Art is warmed from an app-wide job and from Now
-        // Playing, neither of which has a handler: an IOException thrown here ends the process.
-        val png = try { produce(coverArtId) } catch (e: IOException) { null }
+        val png = produceOrNull(coverArtId)
         png?.also { synchronized(memory) { memory[coverArtId] = it } }
     }
 
     /** Fetch and dither ahead of need (the track that just started, the one after it). */
     suspend fun warm(coverArtId: String) { png(coverArtId) }
+
+    /**
+     * Any failure is "no art", a refused sign-in as much as an unreachable server. Art is warmed
+     * from an app-wide job and from Now Playing, neither of which has a handler: an exception
+     * thrown here ends the process.
+     */
+    private suspend fun produceOrNull(coverArtId: String): ByteArray? = try {
+        produce(coverArtId)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
 
     private suspend fun produce(coverArtId: String): ByteArray? {
         val file = File(dir, fileNameFor(coverArtId))
@@ -63,7 +74,7 @@ class AlbumArt(
      */
     suspend fun store(coverArtIds: Collection<String>) = withContext(Dispatchers.IO) {
         coverArtIds.forEach { id ->
-            if (!File(dir, fileNameFor(id)).exists()) try { produce(id) } catch (e: IOException) { }
+            if (!File(dir, fileNameFor(id)).exists()) produceOrNull(id)
         }
     }
 

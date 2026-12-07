@@ -1,11 +1,14 @@
 package com.thelightphone.music.art
 
+import com.thelightphone.music.server.ServerException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -18,13 +21,17 @@ private class FakeCodec : ArtCodec {
 }
 
 /** [body] is what the server sends for any cover; null is a server with no art for it. */
-private class Fixture(body: ByteArray? = byteArrayOf(0, 0, -1, -1), var unreachable: Boolean = false) {
+private class Fixture(
+    body: ByteArray? = byteArrayOf(0, 0, -1, -1),
+    var unreachable: Boolean = false,
+    failure: Exception = IOException("unreachable"),
+) {
     /** Every cover asked of the server, as (id, size). */
     val requests = mutableListOf<Pair<String, Int>>()
     val dir = createTempDirectory("art-test").toFile()
     val art = AlbumArt(
         { id, size ->
-            if (unreachable) throw IOException("unreachable")
+            if (unreachable) throw failure
             requests.add(id to size)
             body
         },
@@ -121,6 +128,27 @@ class AlbumArtTest {
         f.unreachable = false
         f.art.store(listOf("al1"))
         assertTrue(f.dir.resolve("al1.png").exists())
+    }
+
+    @Test
+    fun `a refused sign-in yields no art instead of throwing, and a later attempt retries`() = runBlocking {
+        val f = Fixture(unreachable = true, failure = ServerException("sign-in refused"))
+
+        assertNull(f.art.png("al1"))
+        f.art.store(listOf("al1"))
+        assertTrue(f.dir.listFiles().isNullOrEmpty())
+
+        f.unreachable = false
+        assertNotNull(f.art.png("al1"))
+        Unit
+    }
+
+    @Test
+    fun `cancellation is not swallowed as a missing cover`() = runBlocking<Unit> {
+        val f = Fixture(unreachable = true, failure = CancellationException("cancelled"))
+
+        assertFailsWith<CancellationException> { f.art.png("al1") }
+        assertFailsWith<CancellationException> { f.art.store(listOf("al1")) }
     }
 
     @Test
