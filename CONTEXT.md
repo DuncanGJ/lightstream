@@ -234,8 +234,8 @@ with only songs picked on its screen is *hand-picked* and downloads nothing new.
 on the server, or a playlist deleted there, is removed the way the person removes a playlist's
 download. A shorter song list is followed only when the server's list of playlists gives the
 same song count, and a copy is deleted only when the server still has the song, so a server
-that lost its library deletes nothing. Only the server a downloaded playlist was last read from changes it: another server's
-playlist with the same id is a different playlist.
+that lost its library deletes nothing. Only the server a downloaded playlist was last read from
+changes it: another server's playlist with the same id is a different playlist.
 Songs, Albums, Artists and Playlists each list what is downloaded under "Downloaded", read from
 the phone with no network: the downloaded tracks by title, the albums and the artists with at
 least one downloaded track, and the downloaded playlists. The downloaded songs are the
