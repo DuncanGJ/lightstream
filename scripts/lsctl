@@ -28,6 +28,9 @@ On failure it prints a message on stderr and exits non-zero.
   wake               Turn the screen on and dismiss the lock screen.
   swipe <x1> <y1> <x2> <y2> [ms]
                      Drag from one point to another.
+  type [--clear] <text>
+                     Type text into the field that has the focus.
+  network <on|off>   Turn the phone's Wi-Fi and mobile data on or off.
   wait <text> [--gone] [--timeout <seconds>] [--keep-awake]
                      Wait until a node matching <text> is on screen, or is gone.
   screenshot <path>  Save a PNG of the screen.
@@ -115,6 +118,23 @@ Usage: scripts/lsctl swipe <x1> <y1> <x2> <y2> [ms]
 Drags from (x1,y1) to (x2,y2) in screen pixels over [ms] milliseconds, 300 by default. Take the
 coordinates from the bounds that dump prints. Use it to scroll a list, to drag the Now Playing
 scrubber or to swipe a row. Prints {"swiped":[x1,y1,x2,y2],"ms":..}.
+EOF
+    ;;
+    type) cat <<'EOF'
+Usage: scripts/lsctl type [--clear] <text>
+
+Types <text> into the field that has the focus; tap the field first. With --clear it first
+deletes what the field holds, up to 200 characters. The text may not contain a single quote. Prints
+{"typed":<number of characters>,"cleared":<true|false>} and never the text, which may be a
+password. Do not type the owner's credentials: use it on a test device with a test server.
+EOF
+    ;;
+    network) cat <<'EOF'
+Usage: scripts/lsctl network <on|off>
+
+Turns Wi-Fi and mobile data on or off, to check what the tool does without a network. The
+setting stays until the next call: run scripts/lsctl network on when the check is done. Prints
+{"network":<"on"|"off">}.
 EOF
     ;;
     wait) cat <<'EOF'
@@ -336,6 +356,30 @@ swipe)
     need_phone
     adb shell input swipe "$1" "$2" "$3" "$4" "$ms"
     printf '{"swiped":[%s,%s,%s,%s],"ms":%s}\n' "$1" "$2" "$3" "$4" "$ms"
+    ;;
+type)
+    clear=false
+    [ "${1:-}" = --clear ] && { clear=true; shift; }
+    [ $# -eq 1 ] && [ -n "$1" ] || die "type needs the text to type. Run scripts/lsctl type --help."
+    case "$1" in *"'"*) die "type cannot send a single quote. Leave it out of the text." ;; esac
+    need_phone
+    if [ "$clear" = true ]; then
+        dels=$(awk 'BEGIN { for (i = 0; i < 200; i++) printf " KEYCODE_DEL" }')
+        adb shell "input keyevent KEYCODE_MOVE_END$dels"
+    fi
+    adb shell "input text '$(printf %s "$1" | sed 's/ /%s/g')'"
+    printf '{"typed":%s,"cleared":%s}\n' "${#1}" "$clear"
+    ;;
+network)
+    case "${1:-}" in
+    on) verb=enable ;;
+    off) verb=disable ;;
+    *) die "network takes on or off, got '${1:-}'. Run scripts/lsctl network --help." ;;
+    esac
+    need_phone
+    adb shell svc wifi "$verb"
+    adb shell svc data "$verb"
+    printf '{"network":"%s"}\n' "$1"
     ;;
 wait)
     [ -n "${1:-}" ] || die "wait needs the text to match. Run scripts/lsctl wait --help."

@@ -51,6 +51,8 @@ scripts/lsctl session                         # what the media session says is p
 scripts/lsctl covers                          # the album covers stored on the phone
 scripts/lsctl wake                            # screen on, lock screen dismissed
 scripts/lsctl swipe 540 1000 540 300          # drag in screen pixels: scroll, scrub, swipe a row
+scripts/lsctl type --clear "some text"        # into the focused field; tap the field first
+scripts/lsctl network off                     # Wi-Fi and mobile data off; turn them on again after
 scripts/lsctl wait "Loading…" --gone          # until no node matches; default timeout 15 seconds
 scripts/lsctl wait Albums --timeout 30        # until a node matches
 scripts/lsctl wait "3:5" --timeout 240 --keep-awake   # a long wait: keep the screen on
