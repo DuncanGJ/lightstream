@@ -169,6 +169,29 @@ class TrackCacheTest {
     }
 
     @Test
+    fun `a track unpinned during its download is not downloaded when the download ends`() = runBlocking<Unit> {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val dao = FakeCacheDao()
+        val dir = createTempDirectory("trackcache-test").toFile()
+        val cache = TrackCache(dao, { _, into -> started.complete(Unit); gate.await(); into.writeText(BODY) }, dir)
+        val pin = launch { cache.pin(track("t1")) }
+        started.await()
+
+        cache.unpin("t1")
+        gate.complete(Unit)
+        pin.join()
+
+        assertNull(cache.localPath("t1"))
+        assertEquals(emptyMap(), cache.pinStates.first())
+        assertEquals(emptyList(), dir.list().orEmpty().toList())
+
+        cache.pin(track("t1"))
+        assertEquals(PinState.Downloaded, cache.pinStates.first()["t1"])
+        assertEquals(BODY, File(assertNotNull(cache.localPath("t1"))).readText())
+    }
+
+    @Test
     fun `a pin that fails offline leaves the track not downloaded and no file behind`() = runBlocking<Unit> {
         val f = Fixture()
         f.server.offline = true
@@ -192,6 +215,54 @@ class TrackCacheTest {
         assertEquals(emptyList(), dir.list().orEmpty().toList())
         assertNull(dao.get("t1"))
         assertNull(dao.get("t2"))
+    }
+
+    @Test
+    fun `a track whose id is not a file name downloads into the cache folder`() = runBlocking<Unit> {
+        val f = Fixture()
+
+        listOf("a/b", "../escape", "a_b", "a%2Fb").forEach { f.cache.pin(track(it)) }
+
+        val files = listOf("a/b", "../escape", "a_b", "a%2Fb").map { File(assertNotNull(f.cache.localPath(it))) }
+        assertEquals(4, files.distinct().size, "two ids must not share a file")
+        files.forEach { assertEquals(f.dir.canonicalFile, it.canonicalFile.parentFile) }
+    }
+
+    @Test
+    fun `a track whose id is a file name keeps the file name it had`() = runBlocking<Unit> {
+        val f = Fixture()
+
+        f.cache.prefetch(listOf(track("al-3f9c_0.B")))
+
+        assertEquals(File(f.dir, "al-3f9c_0.B.mp3").absolutePath, f.cache.localPath("al-3f9c_0.B"))
+    }
+
+    @Test
+    fun `a part file left by a download that never ended is deleted when the cache starts`() {
+        val dir = createTempDirectory("trackcache-test").toFile()
+        File(dir, "download123.part").writeText("1234")
+        File(dir, "t1.mp3").writeText(BODY)
+
+        TrackCache(FakeCacheDao(), FakeTrackServer(), dir)
+
+        assertEquals(listOf("t1.mp3"), dir.list().orEmpty().toList())
+    }
+
+    @Test
+    fun `a cache that starts in the same folder leaves a running download alone`() = runBlocking<Unit> {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val dao = FakeCacheDao()
+        val dir = createTempDirectory("trackcache-test").toFile()
+        val cache = TrackCache(dao, { _, into -> into.writeText(BODY); started.complete(Unit); gate.await() }, dir)
+        val pin = launch { cache.pin(track("t1")) }
+        started.await()
+
+        TrackCache(dao, FakeTrackServer(), dir)
+        gate.complete(Unit)
+        pin.join()
+
+        assertEquals(BODY, File(assertNotNull(cache.localPath("t1"))).readText())
     }
 
     @Test

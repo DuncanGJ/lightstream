@@ -13,7 +13,8 @@ promise that an album is there before a flight. CONTEXT.md named the missing pie
 ## Decisions
 
 - **A pinned copy is a flagged row in the prefetch cache.** Same folder, same index, same
-  `<track id>.mp3` file. The Player asks `RollingCache.localPath` and gets a pinned or a rolling
+  `<track id>.mp3` file, with every character of the id that a file name cannot hold escaped. The
+  Player asks `RollingCache.localPath` and gets a pinned or a rolling
   copy the same way, so playback did not change. Pinning a track the cache already holds sets the
   flag and downloads nothing. The alternative was a second store with its own table and folder.
   It needs a second lookup in the Player, and a rule for a track that is in both stores. Rejected.
