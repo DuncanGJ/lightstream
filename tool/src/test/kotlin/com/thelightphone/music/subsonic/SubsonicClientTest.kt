@@ -79,6 +79,15 @@ class SubsonicClientTest {
     }
 
     @Test
+    fun `requests name the tool as the client`() = runBlocking {
+        val (client, engine) = client()
+
+        client.pingError()
+
+        assertEquals("LightStream", engine.requestHistory.single().url.parameters["c"])
+    }
+
+    @Test
     fun `a scheme-less untrimmed base url is normalized to https`() = runBlocking {
         // Regression: Ktor treats a scheme-less URL as a path on http://localhost.
         val (client, engine) = client(baseUrl = " music.example.com/ ")

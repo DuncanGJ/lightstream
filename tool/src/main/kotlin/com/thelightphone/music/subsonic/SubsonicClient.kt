@@ -33,7 +33,7 @@ class SubsonicClient(
     private val username: String,
     private val password: String,
     private val http: HttpClient,
-    private val clientName: String = "lightlms",
+    private val clientName: String = "LightStream",
     private val bitrateKbps: () -> Int = { MusicServer.STREAM_BITRATE_KBPS }, // supplier: Settings-tunable live
 ) : MusicServer {
     private val json = Json { ignoreUnknownKeys = true }
