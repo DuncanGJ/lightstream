@@ -20,6 +20,7 @@ import com.thelightphone.music.cache.CacheUsage
 import com.thelightphone.music.server.MusicServer
 import com.thelightphone.music.server.ServerCredentials
 import com.thelightphone.music.server.ServerKind
+import com.thelightphone.music.server.isPlainHttp
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
@@ -106,6 +107,10 @@ class SettingsViewModel(
     fun setPass(value: String) { _pass.value = value }
 
     fun save() {
+        if (isPlainHttp(_url.value)) {
+            _status.value = "Not saved. The address must use https."
+            return
+        }
         viewModelScope.launch {
             _status.value = "Saving…"
             val error = app.setCredentials(

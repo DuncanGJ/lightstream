@@ -18,6 +18,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The [AppControl] seam, faked — records what Settings asks of the running app. */
@@ -128,6 +129,32 @@ class SettingsViewModelTest {
         hasData = true
         vm.save()
         assertEquals("Saved. Error: server unreachable. Save again.", vm.status.value)
+    }
+
+    @Test
+    fun `a plain http address is not saved and the status names https as the reason`() = runTest {
+        val app = FakeAppControl()
+        val vm = SettingsViewModel(FakeSettingsStore(), app)
+
+        listOf("http://m.example.com", " HTTP://m.example.com").forEach { address ->
+            vm.setUrl(address)
+            vm.save()
+
+            assertEquals("Not saved. The address must use https.", vm.status.value)
+            assertNull(app.credentials)
+        }
+    }
+
+    @Test
+    fun `an address with no scheme is saved as typed, for the client to read as https`() = runTest {
+        val app = FakeAppControl()
+        val vm = SettingsViewModel(FakeSettingsStore(), app)
+        vm.setUrl("m.example.com")
+
+        vm.save()
+
+        assertEquals("m.example.com", app.credentials?.baseUrl)
+        assertEquals("Connected ✓", vm.status.value)
     }
 
     @Test

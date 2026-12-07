@@ -51,3 +51,6 @@ class ServerException(message: String) : RuntimeException(message)
 fun normaliseBaseUrl(raw: String): String = raw.trim().trimEnd('/').let {
     if (it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)) it else "https://$it"
 }
+
+/** Android refuses plain HTTP for the tool, so such an address can never be reached. */
+fun isPlainHttp(address: String): Boolean = address.trim().startsWith("http://", ignoreCase = true)
