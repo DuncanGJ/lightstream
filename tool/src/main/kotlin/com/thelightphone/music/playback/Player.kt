@@ -7,9 +7,8 @@ import com.thelightphone.music.queue.Source
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -152,10 +151,30 @@ class Player(
         }
     }
 
-    private val _seekUnavailable = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** The track whose seek could not be honoured, until its file is cached. */
+    private val seekRefused = MutableStateFlow<Track?>(null)
 
-    /** Emits once per seek that could not be honoured. */
-    val seekUnavailable: SharedFlow<Unit> = _seekUnavailable
+    /** True from a seek that could not be honoured until that track's file is cached or the track changes. */
+    val seekUnavailable: StateFlow<Boolean> =
+        combine(seekRefused, queue.current) { refused, current -> refused != null && refused == current }
+            .stateIn(ownScope, SharingStarted.Eagerly, false)
+
+    init {
+        ownScope.launch { queue.current.collect { seekRefused.value = null } }
+    }
+
+    /**
+     * Reports [track] on [seekUnavailable] until its file is cached, whoever fetches it.
+     * shortcut: the cache is polled because it announces no arrivals; give it a flow if that matters.
+     */
+    private fun refuseSeek(track: Track) {
+        if (seekRefused.value == track) return
+        seekRefused.value = track
+        ownScope.launch {
+            while (seekRefused.value == track && cache.localPath(track.id) == null) delay(SEEK_RECHECK_MS)
+            seekRefused.compareAndSet(track, null)
+        }
+    }
 
     private var seekFetch: Job? = null
 
@@ -179,7 +198,7 @@ class Player(
             if (cache.localPath(track.id) != null) {
                 pushWindow(queue.playbackWindow(WINDOW_DEPTH), positionMs)
             } else {
-                _seekUnavailable.tryEmit(Unit)
+                refuseSeek(track)
                 if (seekFetch?.isActive != true) seekFetch = launch { cache.prefetch(listOf(track)) }
             }
         }
@@ -404,6 +423,9 @@ class Player(
 
         /** How far the skip-back / skip-forward buttons move, matching the SDK player's own nudge. */
         const val NUDGE_MS = 15_000
+
+        /** How often a track that refused a seek is checked for its file. */
+        const val SEEK_RECHECK_MS = 500L
 
         /** Previous restarts the track at or past this position; before it, it steps back. */
         const val RESTART_THRESHOLD_MS = 1_500

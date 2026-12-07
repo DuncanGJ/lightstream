@@ -6,14 +6,10 @@ import com.thelightphone.music.queue.ShuffledSource
 import io.ktor.http.Url
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -173,6 +169,17 @@ private fun FakePlaybackController.windowIds(): List<String?> =
 private fun FakePlaybackController.nowPlayingId(): String? = nowPlaying?.let { playedId(it.source) }
 
 private fun timed(id: String) = track(id).copy(durationSec = 214)
+
+/** A Player on [f]'s cache and seam whose downloads finish only when [arrives] completes. */
+private fun slowCachePlayer(f: Fixture, scope: CoroutineScope, arrives: CompletableDeferred<Unit>): Player {
+    val cache = object : RollingCache by f.cache {
+        override suspend fun prefetch(tracks: List<Track>) {
+            arrives.await()
+            f.cache.prefetch(tracks)
+        }
+    }
+    return Player(cache, f.controller, scope, resolveRemote = { AudioSource.Remote("https://s.test/stream?id=$it") })
+}
 
 /**
  * Runs [change] at [fromMs] of a playing track while the next window is still being resolved, and
@@ -811,19 +818,50 @@ class PlayerTest {
     }
 
     @Test
-    fun `a seek on a stream with no duration is reported and fetches the track`() = runBlocking {
+    fun `a seek on a stream with no duration is reported until the track's file arrives`() = runBlocking {
         val f = Fixture(this)
+        val arrives = CompletableDeferred<Unit>()
+        val player = slowCachePlayer(f, this, arrives)
         f.controller.durationOnPlay = 0 // the server sent the stream without its length
-        f.player.playFrom(ListSource("A", listOf(timed("a1"))), 0)
+        player.playFrom(ListSource("A", listOf(timed("a1"))), 0)
         awaitUntil("first play") { f.controller.windows.isNotEmpty() }
-        val refused = async(start = CoroutineStart.UNDISPATCHED) { f.player.seekUnavailable.first() }
+        assertFalse(player.seekUnavailable.value)
 
-        f.player.skipForward()
+        player.skipForward()
 
-        withTimeout(2_000) { refused.await() }
-        awaitUntil("the track's file is fetched") { "a1" in f.cache.prefetchRequests }
+        awaitUntil("reported") { player.seekUnavailable.value }
         assertEquals(emptyList(), f.controller.seeks, "the player would drop it without a word")
         assertEquals(1, f.controller.windows.size)
+        delay(Player.SEEK_RECHECK_MS * 2)
+        assertTrue(player.seekUnavailable.value, "reported for as long as the file is missing")
+
+        arrives.complete(Unit)
+
+        awaitUntil("the track's file is fetched") { "a1" in f.cache.prefetchRequests }
+        awaitUntil("no longer reported") { !player.seekUnavailable.value }
+        player.release()
+        f.player.release()
+    }
+
+    @Test
+    fun `a refused seek is no longer reported once the track changes`() = runBlocking {
+        val f = Fixture(this)
+        val player = slowCachePlayer(f, this, arrives = CompletableDeferred())
+        f.controller.durationOnPlay = 0
+        player.playFrom(ListSource("A", listOf(timed("a1"), timed("a2"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+        player.skipForward()
+        awaitUntil("reported") { player.seekUnavailable.value }
+
+        player.skipNext()
+
+        awaitUntil("track changed") { player.current.value?.id == "a2" }
+        awaitUntil("no longer reported") { !player.seekUnavailable.value }
+        player.skipPrevious()
+        awaitUntil("back on the first track") { player.current.value?.id == "a1" }
+        delay(Player.SEEK_RECHECK_MS * 2)
+        assertFalse(player.seekUnavailable.value, "returning to the track does not bring the report back")
+        player.release()
         f.player.release()
     }
 
