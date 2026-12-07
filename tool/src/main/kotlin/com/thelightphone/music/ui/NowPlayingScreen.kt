@@ -51,8 +51,6 @@ import com.thelightphone.sdk.ui.LightTouchableProgressBar
 import io.github.duncangj.lightstream.R
 import com.thelightphone.sdk.ui.lightClickable
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
 /**
@@ -103,14 +101,7 @@ class NowPlayingScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<
                 ScrollingLine(t.title, LightTextVariant.Subheading, lighten = stopped)
                 // A message replaces the artist and album lines, which keep their space so the art
                 // and the controls do not move.
-                var seekRefused by remember { mutableStateOf(false) }
-                LaunchedEffect(player) {
-                    player.seekUnavailable.collectLatest {
-                        seekRefused = true
-                        delay(SEEK_NOTICE_MS)
-                        seekRefused = false
-                    }
-                }
+                val seekRefused by player.seekUnavailable.collectAsState()
                 val message = playback.error?.userMessage(lightContext.connectivity.currentStatus.isConnected)
                     ?: SEEK_UNAVAILABLE_MESSAGE.takeIf { seekRefused }
                 Box(contentAlignment = Alignment.Center) {
@@ -249,9 +240,8 @@ private fun ScrollingLine(text: String, variant: LightTextVariant, lighten: Bool
 
 private const val SCROLL_DELAY_MS = 1500
 
-/** Shown for [SEEK_NOTICE_MS] after a seek the stream could not take; the track's file is being fetched. */
+/** Shown from a seek the stream could not take until the track's file is on the phone. */
 private const val SEEK_UNAVAILABLE_MESSAGE = "Seeking works once this track has loaded."
-private const val SEEK_NOTICE_MS = 4000L
 
 /** Shorter than the SDK's default touch height, so the art gets the room. */
 private val SCRUBBER_HEIGHT = 32.dp
