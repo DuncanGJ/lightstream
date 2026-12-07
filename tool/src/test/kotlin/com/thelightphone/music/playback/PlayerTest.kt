@@ -895,6 +895,73 @@ class PlayerTest {
     }
 
     @Test
+    fun `a stream address that cannot be made fails the track, and play retries it`() = runBlocking {
+        val f = Fixture(this)
+        var signedIn = false
+        val player = Player(f.cache, f.controller, this) {
+            if (signedIn) AudioSource.Remote("https://s.test/stream?id=$it") else throw IllegalStateException("sign-in failed")
+        }
+
+        player.playFrom(ListSource("A", listOf(track("a1"), track("a2"))), 0)
+        awaitUntil("error surfaced") { player.state.value.error?.kind == PlaybackErrorKind.SOURCE }
+
+        assertEquals(PlaybackStatus.ERROR, player.state.value.status)
+        assertEquals("a1", player.current.value?.id, "the track that failed stays current")
+        assertTrue(f.controller.windows.isEmpty(), "nothing was handed to the player")
+
+        signedIn = true
+        player.togglePlayPause()
+        awaitUntil("retried") { f.controller.windows.size == 1 }
+        awaitUntil("error gone") { player.state.value.status == PlaybackStatus.PLAYING }
+        assertEquals("a1", f.controller.nowPlayingId())
+        assertEquals(null, player.state.value.error)
+        player.release()
+        f.player.release()
+    }
+
+    @Test
+    fun `a skip to a track whose stream address cannot be made silences the old track`() = runBlocking {
+        val f = Fixture(this)
+        var signedIn = true
+        val player = Player(f.cache, f.controller, this) {
+            if (signedIn) AudioSource.Remote("https://s.test/stream?id=$it") else throw IllegalStateException("sign-in failed")
+        }
+        player.playFrom(ListSource("A", listOf(track("a1"), track("a2"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+
+        signedIn = false
+        player.skipNext()
+        awaitUntil("error surfaced") { player.state.value.status == PlaybackStatus.ERROR }
+
+        assertEquals("a2", player.current.value?.id)
+        assertTrue(f.controller.cleared, "a1 must not keep playing under a2's name")
+        player.release()
+        f.player.release()
+    }
+
+    @Test
+    fun `a queue edit whose stream addresses cannot be made leaves the current track playing`() = runBlocking {
+        val f = Fixture(this)
+        var signedIn = true
+        val player = Player(f.cache, f.controller, this) {
+            if (signedIn) AudioSource.Remote("https://s.test/stream?id=$it") else throw IllegalStateException("sign-in failed")
+        }
+        player.playFrom(ListSource("A", listOf(track("a1"), track("a2"))), 0)
+        awaitUntil("first play") { f.controller.windows.isNotEmpty() }
+
+        signedIn = false
+        player.addToQueue(track("x"))
+        awaitUntil("queued") { player.upcomingIds() == listOf("x", "a2") }
+        delay(50)
+
+        assertEquals(PlaybackStatus.PLAYING, player.state.value.status)
+        assertEquals("a1", f.controller.nowPlayingId())
+        assertFalse(f.controller.cleared)
+        player.release()
+        f.player.release()
+    }
+
+    @Test
     fun `an external previous walks the queue back without re-pointing the window`() = runBlocking {
         val f = Fixture(this)
         f.player.playFrom(ListSource("A", listOf(track("a1"), track("a2"), track("a3"))), 0)

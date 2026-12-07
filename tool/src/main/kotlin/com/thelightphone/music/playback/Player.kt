@@ -4,6 +4,7 @@ import com.thelightphone.music.model.Track
 import com.thelightphone.music.queue.Queue
 import com.thelightphone.music.queue.RepeatMode
 import com.thelightphone.music.queue.Source
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -72,6 +73,12 @@ class Player(
     private var pendingUpcoming: List<Track>? = null
 
     /**
+     * Why the last window could not be resolved for the seam, until one is handed over. The seam
+     * was never asked to play it, so it has no error of its own to report.
+     */
+    private val resolveFailure = MutableStateFlow<PlaybackError?>(null)
+
+    /**
      * Long-lived collectors of this Player's own. A child of [scope] so they stop with it, but
      * cancelled by [release] on their own: an eager `stateIn` would otherwise keep the caller's
      * scope alive forever (a test's `runBlocking` never returns).
@@ -83,7 +90,7 @@ class Player(
      * length standing in for the duration until the stream has prepared and reports its own
      * (now-playing-duration-delay #01). A cold start on a stream otherwise shows 0:00 / 0:00.
      */
-    val state: StateFlow<PlaybackState> = combine(controller.state, queue.current, leaving, ::displayState)
+    val state: StateFlow<PlaybackState> = combine(controller.state, queue.current, leaving, resolveFailure, ::displayState)
         .stateIn(ownScope, SharingStarted.Eagerly, controller.state.value)
 
     /**
@@ -92,7 +99,7 @@ class Player(
      * behind the seam by construction.
      */
     private fun snapshot(): PlaybackState =
-        displayState(controller.state.value, queue.current.value, leaving.value)
+        displayState(controller.state.value, queue.current.value, leaving.value, resolveFailure.value)
 
     /** The queue page's window, re-emitted after every queue mutation — no manual invalidation. */
     private val _upcoming = MutableStateFlow<List<Queue.UpcomingItem>>(emptyList())
@@ -327,9 +334,10 @@ class Player(
         val upcoming = queue.playbackWindow(WINDOW_DEPTH).drop(1)
         val index = windowIndex
         pendingUpcoming = upcoming
-        val playable = upcoming.map { playable(it) }
+        val playable = resolveAll(upcoming).getOrNull()
         if (pendingUpcoming !== upcoming) return
         pendingUpcoming = null
+        if (playable == null) return // still stale, so the next track boundary resolves it again
         if (leaving.value != null || pendingWindow != null || windowIndex != index) return
         controller.replaceUpcoming(index, playable)
         windowSize = index + 1 + upcoming.size
@@ -351,8 +359,12 @@ class Player(
         pendingUpcoming = null
         windowStale = false // before resolving, so an edit made meanwhile stays marked
         try {
-            val playable = window.map { playable(it) }
+            val playable = resolveAll(window).getOrElse { failure ->
+                if (pendingWindow === window) failResolve(failure)
+                return
+            }
             if (pendingWindow !== window) return
+            resolveFailure.value = null
             controller.play(playable, startIndex = behind.size, startPositionMs = startPositionMs)
         } finally {
             if (pendingWindow === window) pendingWindow = null
@@ -364,6 +376,25 @@ class Player(
         refreshUpcoming()
         refreshPrefetch()
         if (windowStale) syncUpcoming()
+    }
+
+    /**
+     * The seam's entries for [tracks], or the reason one could not be resolved: making a Stream
+     * URL can need a sign-in over the network.
+     */
+    private suspend fun resolveAll(tracks: List<Track>): Result<List<PlayableTrack>> = try {
+        Result.success(tracks.map { playable(it) })
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    /** Ends the play attempt in the error state: whatever the seam still holds is not this window. */
+    private fun failResolve(failure: Throwable) {
+        controller.clear()
+        windowSize = 0
+        resolveFailure.value = PlaybackError(PlaybackErrorKind.SOURCE, failure.toString())
     }
 
     private suspend fun playable(track: Track) =
@@ -426,12 +457,21 @@ private fun Track.durationMs(): Long? = durationSec?.let { it * 1000L }
 /**
  * What the UI shows for [track]: the seam's [reported] state. Once the cursor has left [leaving],
  * the reported time is still that track's, so [track] shows 0:00 of its library length instead.
+ * A [failure] to resolve [track] for the seam shows as the error the seam never got to report.
  * shortcut: the same track twice in a row is not told apart, so the second copy shows the first
  * one's time until the seam reports; give queue entries an identity if that matters.
  */
-internal fun displayState(reported: PlaybackState, track: Track?, leaving: Track?): PlaybackState {
+internal fun displayState(
+    reported: PlaybackState,
+    track: Track?,
+    leaving: Track?,
+    failure: PlaybackError? = null,
+): PlaybackState {
     val stale = leaving != null && track != leaving
+    val error = failure.takeIf { track != null }
     return reported.copy(
+        status = if (error != null) PlaybackStatus.ERROR else reported.status,
+        error = error ?: reported.error,
         positionMs = if (stale) 0 else reported.positionMs,
         durationMs = displayDurationMs(if (stale) 0 else reported.durationMs, track),
     )
