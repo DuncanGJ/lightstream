@@ -109,7 +109,9 @@ something is playing. A dedicated [[Browse]] screen (not a modal), reachable fro
 small shared bottom-bar affordance. The play-pause control shows ⏸ whenever playback is *meant*
 to continue, including the buffering gap between tracks. **Stop** parks the current track at 0:00
 and releases the speaker but keeps it current — the surfaces show it grayed, play restarts it from
-the top; nothing moves in the [[Queue]]. When a track fails it says *why* (connection, format,
+the top; nothing moves in the [[Queue]]. Stop on a track that is already stopped clears the
+[[Queue]]: nothing is current or upcoming, and [[History]] keeps what played. Only this screen
+offers it. When a track fails it says *why* (connection, format,
 output) and what the buttons can do about it; play on a failed track retries it, nothing skips on
 its own.
 

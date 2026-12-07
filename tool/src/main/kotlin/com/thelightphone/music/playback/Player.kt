@@ -249,10 +249,20 @@ class Player(
      * User stop: the track parks at 0:00 and the speaker is released, but it stays *current* — the
      * now-playing surfaces keep showing it (grayed) and play restarts it from the top. The queue
      * and the loaded window are untouched; only the prefetch pauses, since nothing is advancing.
+     *
+     * A stop while already stopped clears the queue: nothing is current, nothing is upcoming, and
+     * the session is unloaded as at the end of a queue.
      */
     fun stop() {
         prefetchJob?.cancel()
-        controller.stop()
+        if (snapshot().status != PlaybackStatus.STOPPED) {
+            controller.stop()
+            return
+        }
+        scope.launch {
+            queue.clear()
+            finishQueue()
+        }
     }
 
     /** Start the front of the queue when nothing is playing (the queue page's play button). */

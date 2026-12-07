@@ -95,6 +95,16 @@ class Queue(
         _current.value = null
     }
 
+    /** Empty the queue: nothing is current and nothing is upcoming. History keeps what played. */
+    fun clear() {
+        finish()
+        source = ListSource("", emptyList())
+        cursor = 0
+        playNext.clear()
+        deferred.clear()
+        skippedIds.clear()
+    }
+
     /**
      * Advance to the next track — overlay first, then the Source cursor, then the deferred
      * Play-Next items, then the Repeat ALL wrap. Null at the end.
