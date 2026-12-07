@@ -134,17 +134,61 @@ another reason. Downloading the playlist from its row makes it whole.
 the removal rule above: it is a playlist download, and no other downloaded playlist lists it. An
 own download is never deleted this way.
 
+**A shorter song list is checked before it is followed.** A server that lost a part of its
+library, through a missing music folder or a scan that has not finished, answers with a shorter
+playlist and reports no fault. Five servers were measured on 2026-12-06 (Navidrome 0.63.2,
+Gonic 0.23.0, Airsonic-Advanced, LMS 3.83.1, Jellyfin 12.4.0). Two checks together kept every
+copy in every lost-library step and still allowed a real removal on all five. Neither does so
+alone.
+
+- *The counts agree.* The tool asks the server for the list of playlists again. The song count
+  that the list gives the playlist must equal the number of songs in the song list. Navidrome,
+  Gonic and Airsonic-Advanced keep the old count while they return fewer songs. When the counts
+  differ, or the server gives no count, the song list is not followed: the record, its order and
+  every copy stay as they are, and no added song is downloaded. A count kept in the Metadata
+  cache is never used.
+- *The server still has the song.* Before a copy is deleted, the tool asks the server for that
+  one song. LMS, Gonic and Jellyfin answer that a lost song does not exist. When the server does
+  not have the song, or cannot be asked, the song leaves the downloaded playlist and its copy
+  stays on the phone. Navidrome and Airsonic-Advanced still answer for a song whose file is gone,
+  which is why this check alone is not enough.
+
+The two checks treat doubt differently on purpose. Counts that differ put the whole answer in
+doubt, so nothing changes. A song that the server no longer has is a clear answer about the
+playlist, which really is shorter, so the membership follows, and only the deletion is held
+back.
+
+The tool asks for the count only when the song list lacks a recorded song, and for a song only
+when its copy is about to be deleted. A song list that removes nothing costs no extra request.
+
+What this costs, and is accepted:
+
+- A copy that is kept this way is no longer listed by a playlist, so sync never deletes it
+  later. The person removes it from its song row or its album row. Gonic and LMS give a file
+  that returns a new id, so the old copy there is never deleted by sync. Where the
+  playlist lists the returned file, a playlist downloaded as a whole downloads it again under
+  the new id.
+- A playlist whose count never agrees with its song list stops following removals. Jellyfin
+  counts every item of a playlist and the tool lists only its songs, so a Jellyfin playlist that
+  holds a video is expected to be such a playlist. This was read from the client code and not
+  measured.
+- A playlist deleted on the server is still removed without these checks. No measured server
+  dropped a playlist from the list of playlists when it lost its library.
+
 **A playlist deleted on the server has its download removed**, under the same removal rule, as
 if the person had removed it from the row. This happens only when the server answers with a list
 of playlists that lacks it.
 
-**When in doubt, nothing changes.** Three cases change nothing on the phone:
+**When in doubt, nothing changes.** Four cases change nothing on the phone:
 
 - The server fails or cannot be reached. A list read from the Metadata cache is never followed.
 - The server answers with no playlists at all. That is more often a fault than a person who
   deleted every playlist.
 - The server answers with no songs for a playlist. This case was not ruled on by the owner and is
   decided here as the choice that deletes less.
+- The server answers with a song list that lacks a recorded song, and its list of playlists does
+  not give the playlist the same number of songs. See "A shorter song list is checked before it
+  is followed".
 
 **Playlists recorded before this was built count as hand-picked.** The record did not say how
 the playlist was downloaded. Hand-picked is the choice that downloads nothing the person did not

@@ -91,6 +91,10 @@ class SubsonicClient(
         request("getPlaylist", mapOf("id" to playlistId)).playlist?.entry.orEmpty()
             .map { it.toTrack() }
 
+    /** A server with no such song fails the request, so this throws for it. */
+    override suspend fun hasSong(trackId: String): Boolean =
+        request("getSong", mapOf("id" to trackId)).song != null
+
     /** False once this server has answered the empty search with nothing; see [getSongs]. */
     private var emptySearchListsSongs = true
     private var albumsForSongWalk: List<Album>? = null

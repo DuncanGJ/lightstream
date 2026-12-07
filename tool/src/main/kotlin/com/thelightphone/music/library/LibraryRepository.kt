@@ -31,6 +31,13 @@ interface LibraryServer {
     suspend fun getPlaylistTracks(playlistId: String): List<Track>
     suspend fun search(query: String): SearchResults
     suspend fun getSongs(offset: Int, count: Int): List<Track>
+
+    /**
+     * True only when the server answers that its library holds the song [trackId]. It is false
+     * or it throws when the server says it has no such song, and it throws when the server
+     * cannot be asked.
+     */
+    suspend fun hasSong(trackId: String): Boolean
 }
 
 /**
@@ -118,6 +125,18 @@ class LibraryRepository(
         freshest("playlist-tracks/$playlistId", ListSerializer(Track.serializer()), onAnswer) {
             subsonic.getPlaylistTracks(playlistId)
         }
+
+    /**
+     * The song count that the server's list of playlists gives [playlistId] now. Null when the
+     * server fails or lists no such playlist. It is never read from the Metadata cache.
+     */
+    suspend fun playlistSongCountNow(playlistId: String): Int? = withContext(io) {
+        runCatching { subsonic.getPlaylists() }.getOrNull()?.firstOrNull { it.id == playlistId }?.songCount
+    }
+
+    /** True only when the server answers now that it has the song. False when it cannot be asked. */
+    suspend fun serverHasSong(trackId: String): Boolean =
+        withContext(io) { runCatching { subsonic.hasSong(trackId) }.getOrDefault(false) }
 
     /** Live search3 — the escape hatch alongside Browse. Uncached by policy; null offline. */
     suspend fun search(query: String): SearchResults? =

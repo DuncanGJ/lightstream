@@ -256,9 +256,15 @@ class Downloads(
     /**
      * Brings the record of [playlistId] up to date with [onServer], the song list the server
      * just sent. A song that left the playlist leaves the record, and its copy is deleted when
-     * [deletePlaylistDownloads] allows it. A playlist downloaded as a whole downloads the songs
-     * that are new to the record. A song the person removed from the phone is not new, so it
-     * does not come back.
+     * [deletePlaylistDownloads] allows it and the server still has the song. A playlist
+     * downloaded as a whole downloads the songs that are new to the record. A song the person
+     * removed from the phone is not new, so it does not come back.
+     *
+     * A server that lost a part of its library also answers with a shorter list, and it may
+     * still answer for each lost song. So a list that lacks a recorded song is followed only
+     * when the server's list of playlists gives the playlist as many songs as [onServer] holds.
+     * With another count, or none, it does nothing. The server is asked for the count and for a
+     * song only then, so an answer that removes nothing costs no request.
      *
      * It does nothing for a playlist with no record, and nothing for a record of another server,
      * whose playlist only shares the id. It also does nothing when [onServer] is
@@ -271,9 +277,11 @@ class Downloads(
     private suspend fun followTracks(playlistId: String, onServer: List<Track>) = withContext(NonCancellable) {
         val old = record(playlistId)
         if (old == null || !old.follows(server) || onServer.isEmpty()) return@withContext
-        save(playlistId, old.playlist.name, onServer, old.whole)
         val kept = onServer.map { it.id }.toSet()
-        deletePlaylistDownloads(old.tracks.filter { it.id !in kept })
+        val left = old.tracks.filter { it.id !in kept }
+        if (left.isNotEmpty() && library.playlistSongCountNow(playlistId) != onServer.size) return@withContext
+        save(playlistId, old.playlist.name, onServer, old.whole)
+        deletePlaylistDownloads(left) { library.serverHasSong(it.id) }
         val known = old.tracks.map { it.id }.toSet()
         val added = if (old.whole) onServer.filter { it.id !in known } else emptyList()
         if (added.isEmpty()) forgetEmptyPlaylists() else request(PinTarget.OfPlaylist(playlistId)) {
@@ -307,11 +315,12 @@ class Downloads(
 
     /**
      * Deletes each of [tracks] that is a playlist download and that no record lists (ADR-0008).
-     * Call it after the record that listed them is changed or deleted.
+     * Call it after the record that listed them is changed or deleted. [confirmed] is asked last,
+     * only for a copy that is about to be deleted, and the copy stays when it answers false.
      */
-    private suspend fun deletePlaylistDownloads(tracks: List<Track>) {
+    private suspend fun deletePlaylistDownloads(tracks: List<Track>, confirmed: suspend (Track) -> Boolean = { true }) {
         val listed = records.first().flatMap { it.tracks }.map { it.id }.toSet()
-        tracks.filter { it.id !in listed && cache.pinReason(it.id) == PinReason.Playlist }
+        tracks.filter { it.id !in listed && cache.pinReason(it.id) == PinReason.Playlist && confirmed(it) }
             .forEach { cache.unpin(it.id) }
     }
 

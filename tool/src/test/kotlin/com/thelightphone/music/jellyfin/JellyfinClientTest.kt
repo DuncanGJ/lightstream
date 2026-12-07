@@ -102,6 +102,22 @@ class JellyfinClientTest {
     }
 
     @Test
+    fun `hasSong is true only for an answer of exactly one audio item`() = runBlocking<Unit> {
+        var items = """{"Id":"t1","Name":"Lullaby","Type":"Audio"}"""
+        val engine = engine { respond("""{"Items":[$items]}""") }
+        val sut = client(engine)
+
+        assertTrue(sut.hasSong("t1"))
+        assertEquals("/Items", engine.requestHistory.last().url.encodedPath)
+        assertEquals("t1", engine.requestHistory.last().url.parameters["Ids"])
+
+        items = ""
+        assertFalse(sut.hasSong("t1"))
+        items = """{"Id":"t1","Name":"Folder","Type":"Folder"}"""
+        assertFalse(sut.hasSong("t1"))
+    }
+
+    @Test
     fun `search splits one answer into artists, albums and tracks`() = runBlocking {
         val engine = engine {
             respond(
