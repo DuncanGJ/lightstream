@@ -3,6 +3,7 @@ package com.thelightphone.music.app
 import com.thelightphone.music.art.AlbumArt
 import com.thelightphone.music.art.AndroidArtCodec
 import com.thelightphone.music.cache.CacheDatabase
+import com.thelightphone.music.cache.MetadataDao
 import com.thelightphone.music.cache.MetadataDatabase
 import com.thelightphone.music.cache.TrackCache
 import com.thelightphone.music.jellyfin.JellyfinClient
@@ -32,6 +33,22 @@ import java.io.File
 
 /** Tells one server and account from another without storing the address a second time. */
 private fun ServerCredentials.serverName(): String = "$kind|$baseUrl|$username".hashCode().toString()
+
+/**
+ * Saves [creds]. Ids belong to one server, so when [creds] names another server or account than
+ * the saved one, the cached lists and the rolling copies in [audio] are deleted first: a crash
+ * between the two steps then leaves caches that are empty, not caches of the wrong server.
+ * A new password alone deletes nothing, and pinned downloads always stay (ADR-0008). [audio] is
+ * the cache of the running session, which exists whenever a server is saved.
+ */
+internal suspend fun saveServer(creds: ServerCredentials, settings: SettingsStore, lists: MetadataDao, audio: TrackCache?) {
+    val saved = settings.loadCredentials()
+    if (saved != null && saved.serverName() != creds.serverName()) {
+        lists.clearAll()
+        audio?.clear()
+    }
+    settings.saveCredentials(creds)
+}
 
 /** The one place a [ServerKind] becomes its client. */
 internal fun musicServer(creds: ServerCredentials, http: HttpClient, bitrateKbps: () -> Int): MusicServer =
@@ -75,7 +92,7 @@ class SessionController(
     }
 
     override suspend fun setCredentials(creds: ServerCredentials): String? {
-        settings.saveCredentials(creds)
+        saveServer(creds, settings, metadataDb.metadataDao(), _session.value?.trackCache)
         val session = configure(creds)
         return session.server.pingError()
     }
