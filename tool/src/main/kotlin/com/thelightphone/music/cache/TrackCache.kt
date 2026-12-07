@@ -81,6 +81,9 @@ class TrackCache(
 
     init {
         dir.mkdirs()
+        synchronized(running) {
+            dir.listFiles()?.filter { it.name.endsWith(PART_SUFFIX) && it !in running }?.forEach { it.delete() }
+        }
     }
 
     /** Absolute path of the cached file for [trackId], or null if not cached (self-heals stale rows). */
@@ -147,12 +150,13 @@ class TrackCache(
     /** Writes beside the target and renames, so a failed write never leaves half a track. */
     private suspend fun download(trackId: String, pinned: Boolean = false) {
         val file = File(dir, "$trackId.mp3")
-        val part = File.createTempFile("download", ".part", dir)
+        val part = synchronized(running) { File.createTempFile("download", PART_SUFFIX, dir).also { running += it } }
         try {
             server.downloadTrack(trackId, part)
             if (!part.renameTo(file)) throw IOException("could not save track $trackId")
         } finally {
             part.delete()
+            synchronized(running) { running -= part }
         }
         dao.insertIfAbsent(CachedTrackEntity(trackId, file.absolutePath, file.length(), now(), pinned))
         evictIfNeeded()
@@ -183,5 +187,14 @@ class TrackCache(
 
     companion object {
         const val DEFAULT_BUDGET_BYTES: Long = 500L * 1024 * 1024 // 500 MB
+
+        private const val PART_SUFFIX = ".part"
+
+        /**
+         * The temporary files of the downloads in flight, in every cache of the process. A cache
+         * that starts deletes the temporary files a closed tool left behind, and an earlier cache
+         * of the same folder may still be downloading.
+         */
+        private val running = HashSet<File>()
     }
 }

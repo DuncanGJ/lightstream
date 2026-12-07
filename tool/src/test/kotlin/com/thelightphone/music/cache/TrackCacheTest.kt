@@ -195,6 +195,34 @@ class TrackCacheTest {
     }
 
     @Test
+    fun `a part file left by a download that never ended is deleted when the cache starts`() {
+        val dir = createTempDirectory("trackcache-test").toFile()
+        File(dir, "download123.part").writeText("1234")
+        File(dir, "t1.mp3").writeText(BODY)
+
+        TrackCache(FakeCacheDao(), FakeTrackServer(), dir)
+
+        assertEquals(listOf("t1.mp3"), dir.list().orEmpty().toList())
+    }
+
+    @Test
+    fun `a cache that starts in the same folder leaves a running download alone`() = runBlocking<Unit> {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val dao = FakeCacheDao()
+        val dir = createTempDirectory("trackcache-test").toFile()
+        val cache = TrackCache(dao, { _, into -> into.writeText(BODY); started.complete(Unit); gate.await() }, dir)
+        val pin = launch { cache.pin(track("t1")) }
+        started.await()
+
+        TrackCache(dao, FakeTrackServer(), dir)
+        gate.complete(Unit)
+        pin.join()
+
+        assertEquals(BODY, File(assertNotNull(cache.localPath("t1"))).readText())
+    }
+
+    @Test
     fun `a track reads as downloading until its pin finishes`() = runBlocking<Unit> {
         val gate = CompletableDeferred<Unit>()
         val dao = FakeCacheDao()
