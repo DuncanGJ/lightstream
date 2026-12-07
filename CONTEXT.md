@@ -183,6 +183,9 @@ bytes live in the [[Rolling cache]]. Accessed only through the [[Library]].
 ### Session
 One configured connection to the server and everything wired to it: Subsonic client,
 [[Library]], Player, [[Rolling cache]]. Rebuilt **as a unit** whenever credentials change.
+Saving another server or account deletes the [[Metadata cache]] and the prefetch cache's rolling
+copies, because ids belong to one server. A new password alone deletes nothing, and a
+[[Pinned download]] always stays.
 Screens beyond Home capture it at construction — safe because Settings (the only place a
 Session is rebuilt) is reachable only from Home, so no browse screen outlives a Session swap.
 Home is the single readiness gate ("is there a Session yet?"); no other screen null-checks.

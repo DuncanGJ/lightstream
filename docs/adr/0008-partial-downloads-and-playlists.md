@@ -157,6 +157,12 @@ therefore names the server it was last read from, and a list of playlists remove
 records of its own server. A record made before this was built names no server. It is never
 removed this way until its song list is read from a server again.
 
+This rule covers downloads only. The Metadata cache and the rolling copies are not downloads:
+they are deleted when another server or account is saved, because an id of the old server can
+name another list or song on the new one. A pinned download whose id the new server also uses
+still plays the old server's song. That is a known limit. So is the SDK's stream cache, which
+files audio under the track id and gives the tool no way to empty it.
+
 ## The case left unsolved
 
 The person downloads a playlist, or songs from its screen. Later they want one of those songs
